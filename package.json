@@ -1,0 +1,30 @@
+{
+  "name": "lootlet",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@google/genai": "^1",
+    "@netlify/blobs": "^10",
+    "@netlify/database": "latest",
+    "@netlify/identity": "latest",
+    "@netlify/server": "latest",
+    "drizzle-orm": "beta",
+    "lucide-react": "^0.577.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "three": "^0.183.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "beta",
+    "vite": "^7"
+  }
+}

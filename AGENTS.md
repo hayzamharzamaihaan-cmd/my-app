@@ -1,0 +1,9 @@
+# Lootlet architecture
+
+- `src/main.jsx` owns the shell, account session, navigation, and lazy routing. `src/ui.jsx` contains shared primitives and request hooks. `src/*-pages.jsx`, `src/home.jsx`, `src/islands.jsx`, and `src/owner.jsx` render the player-facing pages. Keep styles consistent with `src/styles.css`.
+- `src/rules.js` holds game rules and tutorial content that is safe to share with the browser. Keep answer validation, reward credit, and ownership decisions in the backend.
+- `netlify/server/index.mjs` routes `/api/*` and verifies Netlify Identity. Feature modules under `netlify/server/` enforce authorization and validation for mutations. Keep owner authority in verified Identity app roles, never in browser state or user-editable metadata.
+- `db/schema.ts` is the Drizzle schema. Add migrations under `netlify/database/migrations/`; never reset accounts or tables to change gameplay. `netlify/server/core.mjs` owns stock, balances, progression and transactions. Serialize economy mutations within the database transaction; do not split item transfers and currency updates.
+- Pack publishing, explicit Market submission, and owner approval are separate transitions. Unsold listings can reserve a unit and must restore it when cancelled or rejected. Pack purchases record the exact drop snapshot; edits must keep historical Blook identities available to existing owners.
+- `public/img/` contains the dashboard art and brand marks. Player uploads live in Netlify Blobs and are referenced by immutable IDs. Do not add starter or demonstration listings.
+- `netlify/server/realtime.mjs` keeps only open sockets and ephemeral player poses in process. Chat history, room membership, prop layouts, game scores, and claims remain in Postgres. Invalidation over WebSockets triggers a data refresh; HTTP polling recovers room and chat data after a reconnect. The server uses a single instance so island pose fan-out stays in one room process.
