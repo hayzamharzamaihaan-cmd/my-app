@@ -168,6 +168,32 @@ export function useClock(delay = 1000) {
 export function useLive() {
   return { connected: true, send: () => {} };
 }
+export function PageTitle({ icon: Icon, eyebrow = 'THE COLLECTOR’S VAULT', title, description, action }) {
+  return <div className="page-heading"><div>{Icon && <div className="eyebrow"><Icon size={15} />{eyebrow}</div>}<h1>{title}</h1><p>{description}</p></div>{action && <div>{action}</div>}</div>;
+}
+
+export function Panel({ title, icon: Icon, action, children, className = '' }) {
+  return <section className={`panel ${className}`}>{title && <header className="panel-head"><h2>{Icon && <Icon size={19} />}{title}</h2>{action}</header>}{children}</section>;
+}
+
+export function TextLink({ to, children = 'View all' }) { return <Link to={to} className="text-link">{children}<ChevronRight size={15} /></Link>; }
+export function Empty({ icon: Icon = Package, title, description, children, compact = false }) {
+  return <div className={`empty ${compact ? 'compact' : ''}`}><div className="empty-icon"><Icon size={compact ? 21 : 29} strokeWidth={1.7} /></div><strong>{title}</strong>{description && <p>{description}</p>}{children}</div>;
+}
+export function Status({ value }) { return <span className={`pill status-${String(value).toLowerCase()}`}>{value}</span>; }
+export function Rarity({ value }) { return <span className={`pill rarity-${(value || 'common').toLowerCase()}`}>{value}</span>; }
+export function Price({ value, gem = false }) { const Icon = gem ? Gem : Coins; return <span className={`price ${gem ? 'gem' : ''}`}><Icon size={15} /> {format(value)}</span>; }
+export function Progress({ current, max, colour = 'gold' }) { return <div className={`progress ${colour}`} role="progressbar" aria-valuemin={0} aria-valuemax={max || 1} aria-valuenow={Math.min(current || 0, max || 1)}><span style={{ width: `${Math.max(0, Math.min(100, (current || 0) / (max || 1) * 100))}%` }} /></div>; }
+export function Image({ id, alt = '', size = 160, className = '', fallback: Fallback = Package }) {
+  return id ? <img className={`art ${className}`} loading="lazy" src={art(id, size)} alt={alt} onError={event => { if (!event.currentTarget.src.endsWith(directArt(id))) event.currentTarget.src = directArt(id); }} /> : <div className={`art fallback ${className}`}><Fallback size={28} /></div>;
+}
+
+export function Loading({ label = 'Opening the vault…' }) { return <div className="loading" role="status"><i />{label}</div>; }
+export function DataError({ error, retry }) { return <div className="error-block" role="alert"><p>{error}</p>{retry && <button type="button" className="button secondary small" onClick={() => retry()}>Try again</button>}</div>; }
+export function Gate({ title = 'Your adventure starts here', description = 'Sign in to save your progress and play with other collectors.' }) {
+  const { showAuth } = useApp();
+  return <Panel><Empty icon={LockKeyhole} title={title} description={description}><div className="button-row"><button className="button primary" type="button" onClick={() => showAuth('login')}>Sign in <ArrowRight size={16} /></button><button className="button secondary" type="button" onClick={() => showAuth('signup')}>Create account</button></div></Empty></Panel>;
+}
 
 
 
