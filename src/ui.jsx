@@ -194,6 +194,13 @@ export function Gate({ title = 'Your adventure starts here', description = 'Sign
   const { showAuth } = useApp();
   return <Panel><Empty icon={LockKeyhole} title={title} description={description}><div className="button-row"><button className="button primary" type="button" onClick={() => showAuth('login')}>Sign in <ArrowRight size={16} /></button><button className="button secondary" type="button" onClick={() => showAuth('signup')}>Create account</button></div></Empty></Panel>;
 }
+export function SearchInput({ value, onChange, placeholder = 'Search…' }) {
+  return <label className="search-input"><Search size={16} /><input type="search" value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} /></label>;
+}
+
+export function CollectionTile({ item, onClick, action }) {
+  return <div className={`collectible ${item.discovered ? '' : 'locked'}`} onClick={onClick}><Image id={item.art} alt={item.name} /><strong>{item.discovered ? item.name : '???'}</strong><Rarity value={item.rarity} />{item.count > 0 && <small>×{item.count}</small>}{action}</div>;
+}
 
 
 
