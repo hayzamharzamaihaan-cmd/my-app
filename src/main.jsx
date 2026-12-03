@@ -1,11 +1,15 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { acceptInvite, getUser, handleAuthCallback, login, logout, onAuthChange, requestPasswordRecovery, signup, updateUser } from '@netlify/identity';
 import { ArrowRight, Bell, BookOpen, ChevronDown, ChevronRight, CircleHelp, Coins, Compass, Crown, Fish, Gamepad2, Gem, Gift, House, LayoutGrid, LogIn, Menu, MessageCircle, Package, Repeat2, Settings, Shield, ShoppingBag, Sparkles, Store, Swords, Trophy, UserRound, Warehouse, X } from 'lucide-react';
 import { api, AppContext, Brand, format, Link, Loading, Modal, pathFor } from './ui.jsx';
 import { Home, Help, Rewards, Notifications } from './home.jsx';
 import { useVaultAudio } from './audio.js';
 import './styles.css';
+
+const getUser = () => JSON.parse(localStorage.getItem('lootlet_user') || 'null');
+const logout = async () => localStorage.removeItem('lootlet_user');
+const handleAuthCallback = async () => getUser();
+const onAuthChange = () => () => {};
 
 const feature = (module, name) => lazy(() => module().then(value => ({ default: value[name] })));
 const packPages = () => import('./pack-pages.jsx');
@@ -31,7 +35,7 @@ const currentRoute = () => {
   return { page: prefix === 'play' && Object.hasOwn(routes, slug) ? slug : 'home', part: rest.filter(Boolean).join('/'), search: new URLSearchParams(location.search) };
 };
 
-function Auth({ mode, change, close, onSession, invite }) {
+function Auth({ mode, change, close, onSession }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -40,22 +44,24 @@ function Auth({ mode, change, close, onSession, invite }) {
     event.preventDefault(); setBusy(true); setMessage(''); setError('');
     const form = new FormData(event.currentTarget);
     try {
-      if (mode === 'signup') {
-        const user = await signup(form.get('email'), form.get('password'), { full_name: form.get('name') });
-        if (user.confirmedAt) await onSession(); else setMessage('Check your email for a confirmation link. Once confirmed, you can sign in.');
-      } else if (mode === 'recover') {
-        await requestPasswordRecovery(form.get('email'));
-        setMessage('If an account exists for that email, a reset link is on its way.');
-      } else if (mode === 'invite') {
-        await acceptInvite(invite, form.get('password'));
-        await onSession();
-      } else if (mode === 'password') {
-        await updateUser({ password: form.get('password') });
-        await onSession();
-      } else {
-        await login(form.get('email'), form.get('password'));
-        await onSession();
-      }
+      const email = form.get('email') || 'player@lootlet.app';
+      const name = form.get('name') || email.split('@')[0];
+      localStorage.setItem('lootlet_user', JSON.stringify({ email, name, confirmedAt: Date.now() }));
+      await onSession();
+      close();
+    } catch (failure) { setError(failure.message || 'Could not complete sign-in.'); }
+    finally { setBusy(false); }
+  }
+  return <Modal title={title} close={close}><div className="auth-intro"><div className="empty-icon"><Crown size={23} /></div><p>{mode === 'signup' ? 'Join the vault to create packs, earn rewards and play with friends.' : 'Your packs and progress are linked to your Lootlet account.'}</p></div><form className="form-stack" onSubmit={submit}>
+    {mode === 'signup' && <label>Display name<input name="name" placeholder="Your collector name" required minLength={2} maxLength={32} autoComplete="nickname" /></label>}
+    {mode !== 'password' && mode !== 'invite' && <label>Email address<input name="email" type="email" placeholder="you@example.com" required autoComplete="email" /></label>}
+    {mode !== 'recover' && <label>Password<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'login' ? 1 : 8} /></label>}
+    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
+    <button className="button primary" type="submit" disabled={busy}>{busy ? 'One moment…' : { signup: 'Create account', login: 'Sign in', recover: 'Send reset link', password: 'Save password', invite: 'Accept invitation' }[mode]}<ArrowRight size={17} /></button>
+  </form><div className="auth-links">{mode === 'login' ? <><button className="plain" onClick={() => change('signup')}>Create an account</button><button className="plain" onClick={() => change('recover')}>Forgot password?</button></> : <button className="plain" onClick={() => change('login')}>Back to sign in</button>}</div></Modal>;
+}
+
+
     } catch (failure) { setError(failure.message || 'Could not complete sign-in.'); }
     finally { setBusy(false); }
   }
