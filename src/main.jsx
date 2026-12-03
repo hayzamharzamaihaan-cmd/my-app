@@ -62,17 +62,7 @@ function Auth({ mode, change, close, onSession }) {
 }
 
 
-    } catch (failure) { setError(failure.message || 'Could not complete sign-in.'); }
-    finally { setBusy(false); }
-  }
-  return <Modal title={title} close={close}><div className="auth-intro"><div className="empty-icon"><Crown size={23} /></div><p>{mode === 'signup' ? 'Join the vault to create packs, earn rewards and play with friends.' : 'Your packs and progress are linked to your Lootlet account.'}</p></div><form className="form-stack" onSubmit={submit}>
-    {mode === 'signup' && <label>Display name<input name="name" placeholder="Your collector name" required minLength={2} maxLength={32} autoComplete="nickname" /></label>}
-    {mode !== 'password' && mode !== 'invite' && <label>Email address<input name="email" type="email" placeholder="you@example.com" required autoComplete="email" /></label>}
-    {mode !== 'recover' && <label>Password<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'login' ? 1 : 8} /></label>}
-    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
-    <button className="button primary" type="submit" disabled={busy}>{busy ? 'One moment…' : { signup: 'Create account', login: 'Sign in', recover: 'Send reset link', password: 'Save password', invite: 'Accept invitation' }[mode]}<ArrowRight size={17} /></button>
-  </form><div className="auth-links">{mode === 'login' ? <><button className="plain" onClick={() => change('signup')}>Create an account</button><button className="plain" onClick={() => change('recover')}>Forgot password?</button></> : <button className="plain" onClick={() => change('login')}>Back to sign in</button>}</div></Modal>;
-}
+   
 
 function CoinsBackground() {
   return <div className="ambient" aria-hidden="true">{Array.from({ length: 17 }, (_, index) => <i className={index % 3 === 0 ? 'falling-spark' : 'falling-coin'} key={index} style={{ '--left': `${(7 + index * 37) % 100}%`, '--size': `${8 + index * 7 % 20}px`, '--speed': `${12 + index * 7 % 16}s`, '--delay': `${-index * 2.7}s`, '--drift': `${index % 2 ? -64 : 85}px` }} />)}</div>;
