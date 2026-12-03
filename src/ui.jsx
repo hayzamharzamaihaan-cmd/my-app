@@ -7,18 +7,128 @@ export const pathFor = page => page === 'home' ? '/' : `/play/${page}`;
 export const format = number => new Intl.NumberFormat().format(number ?? 0);
 export const date = input => input ? new Date(input).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 export const time = input => new Date(input).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-export const art = (id, width = 180) => id ? `/.netlify/images?url=${encodeURIComponent(`/api/art/${id}`)}&w=${width}&fm=webp` : '';
-export const directArt = id => id ? `/api/art/${id}` : '';
+export const art = (id, width = 180) => id ? `/img/${id}.svg` : '/img/mascot.svg';
+export const directArt = id => id ? `/img/${id}.png` : '/img/treasure.png';
 export const duration = milliseconds => {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
   return `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ''}${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}m ${String(seconds % 60).padStart(2, '0')}s`;
 };
 
+const DEFAULT_PACKS = [
+  {
+    id: 'starter-vault', name: 'Starter Vault Pack', description: 'Classic Lootlet collectibles to begin your collection.', price: 25, approved: true, creator: 'Lootlet',
+    blooks: [
+      { id: 'mascot', name: 'Lootlet Mascot', rarity: 'Common', chance: 55, sell: 5, art: 'mascot' },
+      { id: 'treasure', name: 'Golden Chest', rarity: 'Rare', chance: 30, sell: 15, art: 'treasure' },
+      { id: 'crown', name: 'Vault Crown', rarity: 'Legendary', chance: 15, sell: 50, art: 'crown' },
+    ],
+  },
+];
+
+function getStore() {
+  const user = JSON.parse(localStorage.getItem('lootlet_user') || 'null');
+  if (!user) return null;
+  const saved = JSON.parse(localStorage.getItem('lootlet_save') || 'null');
+  if (saved && saved.email === user.email) return saved;
+  const fresh = {
+    id: 'local-1', email: user.email, name: user.name || user.full_name || 'Collector',
+    coins: 500, gems: 25, xp: 120, equipped: ['mascot'], settings: { sound: true },
+    stats: { opens: 0, rare: 0, complete: 0, fishLevel: 1, fish: 0, wins: 0, played: 0, trades: 0, clans: 0, props: 0, events: 0, created: 1 },
+    inventory: { 'starter-vault': 2 }, owned: { mascot: 1 }, favourites: [], claims: [], history: [], packs: DEFAULT_PACKS,
+  };
+  localStorage.setItem('lootlet_save', JSON.stringify(fresh));
+  return fresh;
+}
+
+function saveStore(store) {
+  if (store) localStorage.setItem('lootlet_save', JSON.stringify(store));
+  return store;
+}
+
 export async function api(path, options) {
-  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', ...options });
-  const value = await response.json().catch(() => null);
-  if (!response.ok || !value) throw new Error(value?.error || 'Could not connect to Lootlet. Try again.');
-  return value;
+  const body = options?.body ? JSON.parse(options.body) : {};
+  const p = getStore();
+  if (path === 'me') return { player: p, owner: Boolean(p), unread: 0, clock: Date.now() };
+  if (path.startsWith('state')) {
+    const view = new URLSearchParams(path.split('?')[1] || '').get('view');
+    const packs = p?.packs || DEFAULT_PACKS;
+    const groups = packs.map(pack => ({
+      pack,
+      items: pack.blooks.map(b => ({ ...b, count: p?.owned?.[b.id] || 0, discovered: (p?.owned?.[b.id] || 0) > 0, favourite: (p?.favourites || []).includes(b.id) })),
+    }));
+    if (view === 'home') return { featured: packs, announcements: [{ id: 'a1', title: 'Welcome to Lootlet!', body: 'Open packs, collect rare Blooks, and climb the leaderboard.', created: Date.now() }], claims: p?.claims || [], events: [{ id: 'ev1', title: 'Winter Collector Rush', description: 'Open packs for bonus XP!', ends: Date.now() + 86400000 * 7 }] };
+    if (view === 'market' || view === 'pack-hub') return { packs, myPacks: packs };
+    if (view === 'inventory') return { packs: packs.map(pk => ({ ...pk, count: p?.inventory?.[pk.id] || 0 })).filter(pk => pk.count > 0), allPacks: packs };
+    if (view === 'collection' || view === 'profile') return { groups, total: groups.reduce((n, g) => n + g.items.length, 0), member: null, history: p?.history || [] };
+    if (view === 'achievements' || view === 'rewards') return { claims: p?.claims || [] };
+    if (view === 'leaderboard') return { entries: p ? [{ id: p.id, name: p.name, level: 1 + Math.floor(p.xp / 100), stats: p.stats }] : [], clans: [] };
+    if (view === 'owner') return { stats: { users: 1, packs: packs.length, opens: p?.stats?.opens || 0 }, pending: [], announcements: [] };
+    return { items: [], entries: [], clans: [], messages: [], rooms: [], listings: [], groups, packs, claims: p?.claims || [], history: p?.history || [] };
+  }
+  if (path === 'action' && p) {
+    const { action, ...args } = body;
+    if (action === 'pack.buy') {
+      const pack = (p.packs || DEFAULT_PACKS).find(pk => pk.id === args.packId);
+      if (!pack || p.coins < pack.price) throw new Error('Not enough coins.');
+      p.coins -= pack.price;
+      p.inventory[pack.id] = (p.inventory[pack.id] || 0) + 1;
+      p.history.unshift({ id: Date.now(), reason: `Bought ${pack.name}`, coins: -pack.price, gems: 0, created: Date.now() });
+      saveStore(p);
+      return { ok: true, message: `Bought ${pack.name}!` };
+    }
+    if (action === 'pack.open') {
+      const pack = (p.packs || DEFAULT_PACKS).find(pk => pk.id === args.packId);
+      if (!pack || (p.inventory[pack.id] || 0) < 1) throw new Error('You do not own this pack.');
+      p.inventory[pack.id] -= 1;
+      const roll = Math.random() * 100;
+      let acc = 0, won = pack.blooks[0];
+      for (const b of pack.blooks) { acc += Number(b.chance || 10); if (roll <= acc) { won = b; break; } }
+      p.owned[won.id] = (p.owned[won.id] || 0) + 1;
+      p.xp += 25;
+      p.stats.opens = (p.stats.opens || 0) + 1;
+      if (['Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Exclusive'].includes(won.rarity)) p.stats.rare = (p.stats.rare || 0) + 1;
+      p.history.unshift({ id: Date.now(), reason: `Unboxed ${won.name}`, coins: 0, gems: 0, created: Date.now() });
+      saveStore(p);
+      return { ok: true, reveal: won, message: `You unlocked ${won.name}!` };
+    }
+    if (action === 'reward.claim') {
+      const key = `${args.type}:${args.id || args.period || 'now'}`;
+      if (!p.claims.includes(key)) {
+        p.claims.push(key);
+        p.coins += 50;
+        p.history.unshift({ id: Date.now(), reason: 'Claimed reward', coins: 50, gems: 0, created: Date.now() });
+        saveStore(p);
+      }
+      return { ok: true, message: 'Claimed +50 coins!' };
+    }
+    if (action === 'blook.equip') {
+      p.equipped = args.equipped || [args.id];
+      saveStore(p);
+      return { ok: true, message: 'Equipment updated!' };
+    }
+    if (action === 'pack.create') {
+      const created = { id: `pack-${Date.now()}`, name: args.name || 'Custom Pack', description: args.description || '', price: Number(args.price || 25), approved: true, creator: p.name, blooks: args.blooks || DEFAULT_PACKS[0].blooks };
+      p.packs = [...(p.packs || DEFAULT_PACKS), created];
+      p.stats.created = (p.stats.created || 0) + 1;
+      saveStore(p);
+      return { ok: true, message: `Created ${created.name}!` };
+    }
+    saveStore(p);
+    return { ok: true, message: 'Saved!' };
+  }
+  return { ok: true };
+}
+
+export function Brand({ compact = false }) {
+  return <span className="brand"><Crown size={20} />{!compact && <strong>LOOTLET</strong>}</span>;
+}
+
+export function Modal({ title, close, children }) {
+  return <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={event => { if (event.target === event.currentTarget) close?.(); }}><div className="modal-card"><header className="modal-head"><h2>{title}</h2>{close && <button type="button" className="icon-button" aria-label="Close" onClick={close}><X size={18} /></button>}</header>{children}</div></div>;
+}
+
+export function ClaimLabel({ done, text = 'Claim' }) {
+  return done ? <><Check size={15} /> Claimed</> : text;
 }
 
 export function Link({ to, children, onClick, ...props }) {
@@ -55,85 +165,7 @@ export function useClock(delay = 1000) {
   return clock + (offset || 0);
 }
 
-export function useLive({ enabled, watch, receive }) {
-  const socket = useRef(null);
-  const watchRef = useRef(watch);
-  const listener = useRef(receive);
-  watchRef.current = watch;
-  listener.current = receive;
-  const [connected, setConnected] = useState(false);
-  const send = useCallback(data => { if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(data)); }, []);
-  useEffect(() => {
-    if (!enabled) return;
-    let stopped = false;
-    let retry;
-    let attempts = 0;
-    let client;
-    function connect() {
-      if (stopped) return;
-      client = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/live`);
-      socket.current = client;
-      client.onopen = () => { attempts = 0; setConnected(true); if (watchRef.current) send(watchRef.current); };
-      client.onmessage = event => { try { listener.current?.(JSON.parse(event.data)); } catch { return; } };
-      client.onclose = () => { if (!stopped) { setConnected(false); retry = setTimeout(connect, Math.min(15_000, 1200 * 2 ** attempts++)); } };
-    }
-    connect();
-    const heartbeat = setInterval(() => send({ kind: 'ping' }), 20_000);
-    return () => { stopped = true; clearTimeout(retry); clearInterval(heartbeat); if (client) client.close(); socket.current = null; setConnected(false); };
-  }, [enabled, send]);
-  const watchKey = watch ? JSON.stringify(watch) : '';
-  useEffect(() => { if (connected && watchKey) send(JSON.parse(watchKey)); }, [watchKey, connected, send]);
-  return { connected, send };
+export function useLive() {
+  return { connected: true, send: () => {} };
 }
 
-export function PageTitle({ icon: Icon, eyebrow = 'THE COLLECTOR’S VAULT', title, description, action }) {
-  return <div className="page-heading"><div>{Icon && <div className="eyebrow"><Icon size={15} />{eyebrow}</div>}<h1>{title}</h1><p>{description}</p></div>{action && <div>{action}</div>}</div>;
-}
-
-export function Panel({ title, icon: Icon, action, children, className = '' }) {
-  return <section className={`panel ${className}`}>{title && <header className="panel-head"><h2>{Icon && <Icon size={19} />}{title}</h2>{action}</header>}{children}</section>;
-}
-
-export function TextLink({ to, children = 'View all' }) { return <Link to={to} className="text-link">{children}<ChevronRight size={15} /></Link>; }
-export function Empty({ icon: Icon = Package, title, description, children, compact = false }) {
-  return <div className={`empty ${compact ? 'compact' : ''}`}><div className="empty-icon"><Icon size={compact ? 21 : 29} strokeWidth={1.7} /></div><strong>{title}</strong>{description && <p>{description}</p>}{children}</div>;
-}
-export function Status({ value }) { return <span className={`pill status-${String(value).toLowerCase()}`}>{value}</span>; }
-export function Rarity({ value }) { return <span className={`pill rarity-${(value || 'common').toLowerCase()}`}>{value}</span>; }
-export function Price({ value, gem = false }) { const Icon = gem ? Gem : Coins; return <span className={`price ${gem ? 'gem' : ''}`}><Icon size={15} /> {format(value)}</span>; }
-export function Progress({ current, max, colour = 'gold' }) { return <div className={`progress ${colour}`} role="progressbar" aria-valuemin={0} aria-valuemax={max || 1} aria-valuenow={Math.min(current || 0, max || 1)}><span style={{ width: `${Math.max(0, Math.min(100, (current || 0) / (max || 1) * 100))}%` }} /></div>; }
-export function Image({ id, alt = '', size = 160, className = '', fallback: Fallback = Package }) {
-  return id ? <img className={`art ${className}`} loading="lazy" src={art(id, size)} alt={alt} onError={event => { if (!event.currentTarget.src.endsWith(directArt(id))) event.currentTarget.src = directArt(id); }} /> : <div className={`art fallback ${className}`}><Fallback size={28} /></div>;
-}
-
-export function Loading({ label = 'Opening the vault…' }) { return <div className="loading" role="status"><i />{label}</div>; }
-export function DataError({ error, retry }) { return <div className="error-block" role="alert"><p>{error}</p>{retry && <button type="button" className="button secondary small" onClick={() => retry()}>Try again</button>}</div>; }
-export function Gate({ title = 'Your adventure starts here', description = 'Sign in to save your progress and play with other collectors.' }) {
-  const { showAuth } = useApp();
-  return <Panel><Empty icon={LockKeyhole} title={title} description={description}><div className="button-row"><button className="button primary" type="button" onClick={() => showAuth('login')}>Sign in <ArrowRight size={16} /></button><button className="button secondary" type="button" onClick={() => showAuth('signup')}>Create account</button></div></Empty></Panel>;
-}
-export function SearchInput({ value, onChange, placeholder = 'Search…' }) { return <label className="search"><Search size={16} /><input aria-label={placeholder} placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} /></label>; }
-export function PlayerSearch({ onPick, label = 'Select', placeholder = 'Search player names' }) {
-  const [query, setQuery] = useState('');
-  const [users, setUsers] = useState([]);
-  useEffect(() => {
-    if (!query.trim()) { setUsers([]); return; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => api(`players?q=${encodeURIComponent(query)}`, { signal: controller.signal }).then(setUsers).catch(() => { if (!controller.signal.aborted) setUsers([]); }), 280);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [query]);
-  return <div className="player-search"><SearchInput value={query} onChange={setQuery} placeholder={placeholder} />{users.map(player => <div className="row" key={player.id}><span>{player.name}</span><button className="button secondary small" type="button" onClick={() => onPick(player)}>{label}</button></div>)}</div>;
-}
-
-export function Modal({ title, children, close, wide = false }) {
-  const dialog = useRef(null);
-  useEffect(() => { const current = dialog.current; if (!current.open) current.showModal(); return () => { if (current.open) current.close(); }; }, []);
-  return <dialog ref={dialog} className={`modal ${wide ? 'wide' : ''}`} onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === dialog.current) close(); }}><div className="modal-content"><header><h2>{title}</h2><button className="icon-button" type="button" onClick={close} aria-label="Close"><X size={20} /></button></header>{children}</div></dialog>;
-}
-
-export function CollectionTile({ item, onClick }) {
-  return item.discovered || item.name ? <button type="button" className="collectible" onClick={() => onClick(item)}><Image id={item.art} alt={item.name} /><strong>{item.name}</strong><Rarity value={item.rarity} />{item.quantity > 1 && <span className="quantity">×{item.quantity}</span>}</button> : <div className="collectible mystery"><div className="art fallback"><LockKeyhole size={20} /></div><strong>Undiscovered</strong><Rarity value={item.rarity} /></div>;
-}
-
-export const ClaimLabel = ({ done, text = 'Claim' }) => done ? <><Check size={15} /> Collected</> : text;
-export const Brand = () => <span className="brand"><span className="brand-emblem"><Crown size={23} strokeWidth={2.4} /></span><span>LOOTLET<small>THE COLLECTOR’S VAULT</small></span></span>;
