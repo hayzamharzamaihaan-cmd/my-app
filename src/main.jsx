@@ -6,9 +6,8 @@ import { Home, Help, Rewards, Notifications } from './home.jsx';
 import { useVaultAudio } from './audio.js';
 import './styles.css';
 
-const getUser = () => JSON.parse(localStorage.getItem('lootlet_user') || 'null');
-const logout = async () => localStorage.removeItem('lootlet_user');
-const handleAuthCallback = async () => getUser();
+const logout = async () => { try { await api('auth/logout', { method: 'POST' }); } catch { /* ignore */ } };
+const handleAuthCallback = async () => null;
 const onAuthChange = () => () => {};
 
 const feature = (module, name) => lazy(() => module().then(value => ({ default: value[name] })));
@@ -44,9 +43,17 @@ function Auth({ mode, change, close, onSession }) {
     event.preventDefault(); setBusy(true); setMessage(''); setError('');
     const form = new FormData(event.currentTarget);
     try {
-      const email = form.get('email') || 'player@lootlet.app';
-      const name = form.get('name') || email.split('@')[0];
-      localStorage.setItem('lootlet_user', JSON.stringify({ email, name, confirmedAt: Date.now() }));
+      const email = form.get('email');
+      const password = form.get('password');
+      if (mode === 'signup') {
+        const name = form.get('name');
+        await api('auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, password }) });
+      } else if (mode === 'login') {
+        await api('auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+      } else if (mode === 'recover') {
+        setMessage('Password reset is not available yet. Contact support.');
+        setBusy(false); return;
+      }
       await onSession();
       close();
     } catch (failure) { setError(failure.message || 'Could not complete sign-in.'); }

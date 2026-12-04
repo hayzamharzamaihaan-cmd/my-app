@@ -1,4 +1,3 @@
-import { upgradeWebSocket } from '@netlify/server';
 import { getDb } from '../../db/index.ts';
 import { byId } from './core.mjs';
 import { roomAccess } from './social.mjs';
@@ -25,14 +24,13 @@ export function invalidate(signal = {}) {
   }
 }
 
-export function connect(req, user) {
-  const { socket, response } = upgradeWebSocket(req, { idleTimeout: 50 });
+export function setupWebSocket(socket, user) {
   const client = { socket, user, last: 0, room: '', island: '', pose: null };
-  socket.onopen = () => { clients.add(client); send(client, { kind: 'connected' }); };
+  clients.add(client);
+  send(client, { kind: 'connected' });
   socket.onmessage = async event => {
     try {
-      if (typeof event.data !== 'string' || event.data.length > 600) return;
-      const data = JSON.parse(event.data);
+      const data = typeof event.data === 'string' ? JSON.parse(event.data) : JSON.parse(event.data.toString());
       if (data.kind === 'ping') return send(client, { kind: 'pong' });
       if (data.kind === 'watch') {
         if (client.roomPending) return;
@@ -62,5 +60,4 @@ export function connect(req, user) {
     } catch { return; }
   };
   socket.onclose = () => { clients.delete(client); detach(client); };
-  return response;
 }

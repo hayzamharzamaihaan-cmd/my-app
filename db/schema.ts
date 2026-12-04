@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import { check, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, boolean, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const date = (name: string) => timestamp(name, { withTimezone: true, mode: 'string' }).defaultNow().notNull();
 const object = (name: string) => jsonb(name).default({}).notNull();
@@ -41,3 +41,8 @@ export const ledger = pgTable('lootlet_ledger', {
   coins: integer().default(0).notNull(), gems: integer().default(0).notNull(), xp: integer().default(0).notNull(),
   data: object('data'), created: date('created'),
 }, table => [index('lootlet_ledger_owner_idx').on(table.owner, table.id)]);
+
+export const accounts = pgTable('lootlet_accounts', {
+  id: text().primaryKey(), email: text().notNull(), passwordHash: text('password_hash').notNull(),
+  playerId: text('player_id').notNull().references(() => players.id), created: date('created'),
+}, table => [uniqueIndex('lootlet_accounts_email_idx').on(table.email)]);

@@ -1,13 +1,15 @@
-import { getDatabase } from '@netlify/database';
-import { drizzle } from 'drizzle-orm/netlify-db';
+import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema.ts';
 
-let connection: ReturnType<typeof createDatabase> | undefined;
+let connection;
 
 function createDatabase() {
-  const client = getDatabase();
-  client.pool.options.idleTimeoutMillis = 25_000;
-  return drizzle({ client, schema });
+  const pool = new pg.Pool({
+    connectionString: process.env.DATABASE_URL,
+    idleTimeoutMillis: 25_000,
+  });
+  return drizzle({ client: pool, schema });
 }
 
 export const getDb = () => connection ??= createDatabase();

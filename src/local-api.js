@@ -717,6 +717,17 @@ const runners = {
 export async function localApi(path, options = {}) {
   const p = getPlayer();
   if (path === 'me') return { player: p, owner: Boolean(p), unread: p ? mine(p, 'notice', 40).filter(row => row.status === 'unread').length : 0, clock: Date.now() };
+  if (path === 'auth/signup' || path === 'auth/login') {
+    const body = options.body ? JSON.parse(options.body) : {};
+    const email = body.email || 'player@lootlet.app';
+    const name = body.name || email.split('@')[0];
+    write(USER_KEY, { email, name, confirmedAt: Date.now() });
+    return { ok: true, id: 'local-1', name };
+  }
+  if (path === 'auth/logout') {
+    localStorage.removeItem(USER_KEY);
+    return { ok: true };
+  }
   if (path === 'art') {
     if (!p) throw new Error('Sign in to upload artwork.');
     const file = options.body;

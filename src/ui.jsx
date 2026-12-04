@@ -1,7 +1,22 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronRight, Coins, Crown, Gem, LockKeyhole, Package, Search, X } from 'lucide-react';
-import { artUrl, directArtUrl, localApi } from './local-api.js';
+import { localApi } from './local-api.js';
+
+const KNOWN_ART = { treasure: '/img/treasure.png', mascot: '/img/mascot.svg', crown: '/img/crown.svg' };
+export const artUrl = id => id ? (KNOWN_ART[id] || `/api/art/${id}`) : '/img/mascot.svg';
+export const directArtUrl = id => id ? (KNOWN_ART[id] || `/api/art/${id}`) : '/img/treasure.png';
+
+let apiMode = null; // null = unchecked, 'local' = localApi fallback, 'remote' = real API
+
+async function ensureApiMode() {
+  if (apiMode !== null) return apiMode;
+  try {
+    const res = await fetch('/api/health', { credentials: 'same-origin' });
+    apiMode = (res.ok && res.headers.get('content-type')?.includes('application/json')) ? 'remote' : 'local';
+  } catch { apiMode = 'local'; }
+  return apiMode;
+}
 
 export const AppContext = createContext({});
 export const useApp = () => useContext(AppContext);
@@ -16,7 +31,17 @@ export const duration = milliseconds => {
   return `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ''}${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}m ${String(seconds % 60).padStart(2, '0')}s`;
 };
 
-export async function api(path, options) { return localApi(path, options); }
+export async function api(path, options = {}) {
+  if (await ensureApiMode() === 'local') return localApi(path, options);
+  const response = await fetch(`/api/${path}`, {
+    ...options,
+    headers: { ...(options.headers || {}) },
+    credentials: 'same-origin',
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
 export function Brand({ compact = false }) {
   return <span className="brand"><Crown size={20} />{!compact && <strong>LOOTLET</strong>}</span>;
 }
@@ -63,8 +88,44 @@ export function useClock(delay = 1000) {
   return clock + (offset || 0);
 }
 
-export function useLive() {
-  return { connected: true, send: () => {} };
+export function useLive({ enabled = true, watch, receive } = {}) {
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef(null);
+  const receiveRef = useRef(receive);
+  receiveRef.current = receive;
+  const watchRef = useRef(watch);
+  watchRef.current = watch;
+  const [localMode, setLocalMode] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    ensureApiMode().then(mode => { if (mode === 'local') setLocalMode(true); });
+    if (apiMode === 'local') { setLocalMode(true); return; }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
+    wsRef.current = ws;
+    ws.onopen = () => setConnected(true);
+    ws.onclose = () => setConnected(false);
+    ws.onerror = () => setConnected(false);
+    ws.onmessage = event => {
+      try { receiveRef.current?.(JSON.parse(event.data)); } catch { /* ignore */ }
+    };
+    return () => { ws.close(); wsRef.current = null; setConnected(false); };
+  }, [enabled]);
+
+  useEffect(() => {
+    if (wsRef.current && connected && watchRef.current) {
+      try { wsRef.current.send(JSON.stringify(watchRef.current)); } catch { /* ignore */ }
+    }
+  }, [connected, watch]);
+
+  const send = useCallback(data => {
+    if (localMode) return;
+    try { wsRef.current?.send(JSON.stringify(data)); } catch { /* ignore */ }
+  }, [localMode]);
+
+  if (localMode) return { connected: true, send };
+  return { connected, send };
 }
 export function PageTitle({ icon: Icon, eyebrow = 'THE COLLECTOR’S VAULT', title, description, action }) {
   return <div className="page-heading"><div>{Icon && <div className="eyebrow"><Icon size={15} />{eyebrow}</div>}<h1>{title}</h1><p>{description}</p></div>{action && <div>{action}</div>}</div>;
