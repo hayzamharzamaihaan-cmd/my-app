@@ -23,7 +23,7 @@ function Missions({ data, initial = 'daily' }) {
   return <Panel icon={Target} title="Missions" className="mission-panel" action={<span className="section-chip"><Zap size={12} /> EARN XP</span>}><div className="segment"><button type="button" className={scope === 'daily' ? 'selected' : ''} onClick={() => setScope('daily')}>Daily</button><button type="button" className={scope === 'weekly' ? 'selected' : ''} onClick={() => setScope('weekly')}>Weekly</button></div>
     <div className="mission-list">{missions.map(([type, name, metric, goal, coins], index) => {
       if (type !== scope) return null;
-      const Icon = missionsIcons[index];
+      const Icon = missionsIcons[index % missionsIcons.length] || Target;
       const current = player?.stats?.[type]?.period === period(type, clock) ? player.stats[type][metric] || 0 : 0;
       const claimed = data?.claims?.includes(`mission:${index}:${period(type, clock)}`);
       const link = { fish: 'fishing', created: 'pack-hub', opens: 'inventory', played: 'games', props: 'islands' }[metric];
