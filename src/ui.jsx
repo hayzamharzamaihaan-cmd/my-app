@@ -1,3 +1,4 @@
+
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronRight, Coins, Crown, Gem, LockKeyhole, Package, Search, X } from 'lucide-react';
 
@@ -203,4 +204,84 @@ export function CollectionTile({ item, onClick, action }) {
 }
 
 
+// PlayerSearch is used by Trade, Friends, and Clans in social-pages.jsx.
+// It expects the "players" state endpoint to return { players: [{ id, name, username }] }.
+// The current local-demo api() above does not provide a player directory, so this
+// component clearly reports that search is unavailable until that endpoint exists.
+export function PlayerSearch({ label = 'Find a player', onPick }) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(false);
+  const searchQuery = query.trim();
+  const { data, loading, error, reload } = useData(
+    'players',
+    `q=${encodeURIComponent(searchQuery)}`,
+    0,
+    searchQuery.length >= 2
+  );
 
+  const players = Array.isArray(data?.players)
+    ? data.players
+    : Array.isArray(data?.entries)
+      ? data.entries
+      : [];
+
+  return (
+    <div className="form-stack player-search">
+      <label>
+        {label}
+        <input
+          type="search"
+          value={query}
+          onChange={event => {
+            setQuery(event.target.value);
+            setSelected(false);
+          }}
+          placeholder="Enter a player name or username"
+          autoComplete="off"
+        />
+      </label>
+
+      {searchQuery.length < 2 ? (
+        <p className="muted">Type at least 2 characters to search.</p>
+      ) : loading ? (
+        <p className="muted">Searching players…</p>
+      ) : error ? (
+        <div className="error-block" role="alert">
+          <p>{error}</p>
+          <button type="button" className="button secondary small" onClick={() => reload()}>
+            Try again
+          </button>
+        </div>
+      ) : players.length > 0 ? (
+        <div className="player-search-results" role="list">
+          {players.map(person => (
+            <button
+              type="button"
+              className="row player-search-result"
+              key={person.id}
+              onClick={() => {
+                setSelected(true);
+                onPick?.(person);
+              }}
+            >
+              <span>
+                <strong>{person.name || person.username || 'Collector'}</strong>
+                {person.username && person.name && (
+                  <small className="muted">@{person.username}</small>
+                )}
+              </span>
+              <span className="button secondary small">Select</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted" role="status">
+          No players found. If this is a new Lootlet account, player search needs a connected
+          player-directory endpoint before trade, friend requests, and clan invitations can work.
+        </p>
+      )}
+
+      {selected && <p className="muted" role="status">Player selected.</p>}
+    </div>
+  );
+}
