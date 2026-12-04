@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: lootlet
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build && npm run db:migrate
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lootlet-db
+          property: connectionString
+      - key: LOOTLET_OWNER_EMAILS
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+    disk:
+      name: lootlet-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
+
+databases:
+  - name: lootlet-db
+    plan: free
+    ipAllowList: []

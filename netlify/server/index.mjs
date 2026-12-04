@@ -1,5 +1,3 @@
-import { getStore } from '@netlify/blobs';
-import { getIdentityConfig, getUser } from '@netlify/identity';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { getDb } from '../../db/index.ts';
 import { packs, players, messages, records } from '../../db/schema.ts';
@@ -8,31 +6,21 @@ import { AppError, assert, byId, first, getPlayer, getPack, history, idOf, inven
 import { bazaarView, collectionView, marketView, myPacks, packActions, packData } from './packs.mjs';
 import { chatView, clansView, findPlayers, membership, socialActions, tradesView } from './social.mjs';
 import { activeEvents, gamesView, islandsView, leaderboardView, ownerView, worldActions } from './world.mjs';
-import { connect, invalidate } from './realtime.mjs';
+import { invalidate, setupWebSocket } from './realtime.mjs';
 import { botReply } from './bot.mjs';
+import { getStore } from '../../server/storage.mjs';
+import { verifyToken, getTokenFromRequest, signup, login, setCookie, clearCookie } from '../../server/auth.mjs';
 
-export const config = { path: '/api/*', scale: { min: 0, max: 1 } };
+export { setupWebSocket };
+export { identity };
 const options = { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } };
 const publicViews = new Set(['home', 'market', 'bazaar', 'leaderboard', 'clans', 'islands', 'games', 'events']);
 const getAssets = () => getStore({ name: 'lootlet-art', consistency: 'strong' });
 
 async function identity(req, context) {
-  let account = await getUser();
-  if (!account?.confirmedAt) {
-    const access = req.headers.get('cookie')?.match(/(?:^|;\s*)nf_jwt=([\w.-]+)/)?.[1];
-    if (access) {
-      const service = getIdentityConfig()?.url ?? (context?.site?.url ? new URL('/.netlify/identity', context.site.url).href : process.env.URL ? new URL('/.netlify/identity', process.env.URL).href : null);
-      if (service) {
-        try {
-          const response = await fetch(`${service.replace(/\/$/, '')}/user`, { headers: { Authorization: `Bearer ${access}` }, redirect: 'error', signal: AbortSignal.timeout(6000) });
-          if (response.ok) {
-            const data = await response.json();
-            account = { id: data.id, name: data.user_metadata?.full_name, confirmedAt: data.confirmed_at, roles: data.app_metadata?.roles };
-          }
-        } catch { return null; }
-      }
-    }
-  }
+  const token = getTokenFromRequest(req);
+  if (!token) return null;
+  const account = verifyToken(token);
   if (!account?.id || !account.confirmedAt) return null;
   const db = getDb();
   let player = await getPlayer(db, account.id);
@@ -43,7 +31,7 @@ async function identity(req, context) {
   }
   assert(player && !player.suspended, 'This account is suspended.', 403);
   if (Date.now() - Date.parse(player.seen) > 4 * 60_000) await db.update(players).set({ seen: now() }).where(eq(players.id, player.id));
-  return { id: account.id, owner: Boolean(account.roles?.includes('lootlet-owner')), player };
+  return { id: account.id, owner: Boolean(account.owner), player };
 }
 
 const settingsKeys = ['coinsAnimation', 'notifications', 'music', 'sound', 'mobile', 'online', 'leaderboards'];
@@ -174,6 +162,19 @@ export default async function handler(req, context) {
     const url = new URL(req.url);
     const endpoint = url.pathname.replace(/\/$/, '');
     if (endpoint === '/api/health' && req.method === 'GET') return Response.json({ ok: true }, options);
+    if (endpoint === '/api/auth/signup' && req.method === 'POST') {
+      const body = await readJson(req);
+      try { const result = await signup(body); return setCookie(Response.json({ ok: true, ...result }, options), result.token); }
+      catch (error) { return Response.json({ error: error.message }, { ...options, status: error.status || 400 }); }
+    }
+    if (endpoint === '/api/auth/login' && req.method === 'POST') {
+      const body = await readJson(req);
+      try { const result = await login(body); return setCookie(Response.json({ ok: true, ...result }, options), result.token); }
+      catch (error) { return Response.json({ error: error.message }, { ...options, status: error.status || 400 }); }
+    }
+    if (endpoint === '/api/auth/logout' && req.method === 'POST') {
+      return clearCookie(Response.json({ ok: true }, options));
+    }
     if (endpoint.startsWith('/api/art/') && req.method === 'GET') {
       const id = endpoint.split('/').pop();
       assert(/^[a-f0-9-]{36}$/.test(id), 'Image not found.', 404);
@@ -183,13 +184,8 @@ export default async function handler(req, context) {
       return new Response(blob, { headers: { 'Content-Type': metadata.data.type, 'Cache-Control': 'public, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff' } });
     }
     const origin = req.headers.get('origin');
-    const isSocket = endpoint === '/api/live';
-    if (req.method === 'POST' || isSocket) assert(origin === url.origin, 'Cross-origin requests are not allowed.', 403);
+    if (req.method === 'POST') assert(origin === url.origin, 'Cross-origin requests are not allowed.', 403);
     const user = await identity(req, context);
-    if (isSocket) {
-      assert(user && req.headers.get('upgrade')?.toLowerCase() === 'websocket', 'A signed-in WebSocket connection is required.', 401);
-      return connect(req, user);
-    }
     if (endpoint === '/api/me' && req.method === 'GET') {
       const db = getDb();
       const withheld = ['suspended'];

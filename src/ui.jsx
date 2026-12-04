@@ -1,6 +1,22 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronRight, Coins, Crown, Gem, LockKeyhole, Package, Search, X } from 'lucide-react';
+import { localApi } from './local-api.js';
+
+const KNOWN_ART = { treasure: '/img/treasure.png', mascot: '/img/mascot.svg', crown: '/img/crown.svg' };
+export const artUrl = id => id ? (KNOWN_ART[id] || `/api/art/${id}`) : '/img/mascot.svg';
+export const directArtUrl = id => id ? (KNOWN_ART[id] || `/api/art/${id}`) : '/img/treasure.png';
+
+let apiMode = null; // null = unchecked, 'local' = localApi fallback, 'remote' = real API
+
+async function ensureApiMode() {
+  if (apiMode !== null) return apiMode;
+  try {
+    const res = await fetch('/api/health', { credentials: 'same-origin' });
+    apiMode = (res.ok && res.headers.get('content-type')?.includes('application/json')) ? 'remote' : 'local';
+  } catch { apiMode = 'local'; }
+  return apiMode;
+}
 
 export const AppContext = createContext({});
 export const useApp = () => useContext(AppContext);
@@ -8,118 +24,24 @@ export const pathFor = page => page === 'home' ? '/' : `/play/${page}`;
 export const format = number => new Intl.NumberFormat().format(number ?? 0);
 export const date = input => input ? new Date(input).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 export const time = input => new Date(input).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-export const art = (id, width = 180) => id ? `/img/${id}.svg` : '/img/mascot.svg';
-export const directArt = id => id ? `/img/${id}.png` : '/img/treasure.png';
+export const art = (id, width = 180) => id ? artUrl(id) : '/img/mascot.svg';
+export const directArt = id => id ? directArtUrl(id) : '/img/treasure.png';
 export const duration = milliseconds => {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
   return `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ''}${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}m ${String(seconds % 60).padStart(2, '0')}s`;
 };
 
-const DEFAULT_PACKS = [
-  {
-    id: 'starter-vault', name: 'Starter Vault Pack', description: 'Classic Lootlet collectibles to begin your collection.', price: 25, approved: true, creator: 'Lootlet',
-    blooks: [
-      { id: 'mascot', name: 'Lootlet Mascot', rarity: 'Common', chance: 55, sell: 5, art: 'mascot' },
-      { id: 'treasure', name: 'Golden Chest', rarity: 'Rare', chance: 30, sell: 15, art: 'treasure' },
-      { id: 'crown', name: 'Vault Crown', rarity: 'Legendary', chance: 15, sell: 50, art: 'crown' },
-    ],
-  },
-];
-
-function getStore() {
-  const user = JSON.parse(localStorage.getItem('lootlet_user') || 'null');
-  if (!user) return null;
-  const saved = JSON.parse(localStorage.getItem('lootlet_save') || 'null');
-  if (saved && saved.email === user.email) return saved;
-  const fresh = {
-    id: 'local-1', email: user.email, name: user.name || user.full_name || 'Collector',
-    coins: 500, gems: 25, xp: 120, equipped: ['mascot'], settings: { sound: true },
-    stats: { opens: 0, rare: 0, complete: 0, fishLevel: 1, fish: 0, wins: 0, played: 0, trades: 0, clans: 0, props: 0, events: 0, created: 1 },
-    inventory: { 'starter-vault': 2 }, owned: { mascot: 1 }, favourites: [], claims: [], history: [], packs: DEFAULT_PACKS,
-  };
-  localStorage.setItem('lootlet_save', JSON.stringify(fresh));
-  return fresh;
+export async function api(path, options = {}) {
+  if (await ensureApiMode() === 'local') return localApi(path, options);
+  const response = await fetch(`/api/${path}`, {
+    ...options,
+    headers: { ...(options.headers || {}) },
+    credentials: 'same-origin',
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Request failed');
+  return data;
 }
-
-function saveStore(store) {
-  if (store) localStorage.setItem('lootlet_save', JSON.stringify(store));
-  return store;
-}
-
-export async function api(path, options) {
-  const body = options?.body ? JSON.parse(options.body) : {};
-  const p = getStore();
-  if (path === 'me') return { player: p, owner: Boolean(p), unread: 0, clock: Date.now() };
-  if (path.startsWith('state')) {
-    const view = new URLSearchParams(path.split('?')[1] || '').get('view');
-    const packs = p?.packs || DEFAULT_PACKS;
-    const groups = packs.map(pack => ({
-      pack,
-      items: pack.blooks.map(b => ({ ...b, count: p?.owned?.[b.id] || 0, discovered: (p?.owned?.[b.id] || 0) > 0, favourite: (p?.favourites || []).includes(b.id) })),
-    }));
-    if (view === 'home') return { featured: packs, announcements: [{ id: 'a1', title: 'Welcome to Lootlet!', body: 'Open packs, collect rare Blooks, and climb the leaderboard.', created: Date.now() }], claims: p?.claims || [], events: [{ id: 'ev1', title: 'Winter Collector Rush', description: 'Open packs for bonus XP!', ends: Date.now() + 86400000 * 7 }] };
-    if (view === 'market' || view === 'pack-hub') return { packs, myPacks: packs };
-    if (view === 'inventory') return { packs: packs.map(pk => ({ ...pk, count: p?.inventory?.[pk.id] || 0 })).filter(pk => pk.count > 0), allPacks: packs };
-    if (view === 'collection' || view === 'profile') return { groups, total: groups.reduce((n, g) => n + g.items.length, 0), member: null, history: p?.history || [] };
-    if (view === 'achievements' || view === 'rewards') return { claims: p?.claims || [] };
-    if (view === 'leaderboard') return { entries: p ? [{ id: p.id, name: p.name, level: 1 + Math.floor(p.xp / 100), stats: p.stats }] : [], clans: [] };
-    if (view === 'owner') return { stats: { users: 1, packs: packs.length, opens: p?.stats?.opens || 0 }, pending: [], announcements: [] };
-    return { items: [], entries: [], clans: [], messages: [], rooms: [], listings: [], groups, packs, claims: p?.claims || [], history: p?.history || [] };
-  }
-  if (path === 'action' && p) {
-    const { action, ...args } = body;
-    if (action === 'pack.buy') {
-      const pack = (p.packs || DEFAULT_PACKS).find(pk => pk.id === args.packId);
-      if (!pack || p.coins < pack.price) throw new Error('Not enough coins.');
-      p.coins -= pack.price;
-      p.inventory[pack.id] = (p.inventory[pack.id] || 0) + 1;
-      p.history.unshift({ id: Date.now(), reason: `Bought ${pack.name}`, coins: -pack.price, gems: 0, created: Date.now() });
-      saveStore(p);
-      return { ok: true, message: `Bought ${pack.name}!` };
-    }
-    if (action === 'pack.open') {
-      const pack = (p.packs || DEFAULT_PACKS).find(pk => pk.id === args.packId);
-      if (!pack || (p.inventory[pack.id] || 0) < 1) throw new Error('You do not own this pack.');
-      p.inventory[pack.id] -= 1;
-      const roll = Math.random() * 100;
-      let acc = 0, won = pack.blooks[0];
-      for (const b of pack.blooks) { acc += Number(b.chance || 10); if (roll <= acc) { won = b; break; } }
-      p.owned[won.id] = (p.owned[won.id] || 0) + 1;
-      p.xp += 25;
-      p.stats.opens = (p.stats.opens || 0) + 1;
-      if (['Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Exclusive'].includes(won.rarity)) p.stats.rare = (p.stats.rare || 0) + 1;
-      p.history.unshift({ id: Date.now(), reason: `Unboxed ${won.name}`, coins: 0, gems: 0, created: Date.now() });
-      saveStore(p);
-      return { ok: true, reveal: won, message: `You unlocked ${won.name}!` };
-    }
-    if (action === 'reward.claim') {
-      const key = `${args.type}:${args.id || args.period || 'now'}`;
-      if (!p.claims.includes(key)) {
-        p.claims.push(key);
-        p.coins += 50;
-        p.history.unshift({ id: Date.now(), reason: 'Claimed reward', coins: 50, gems: 0, created: Date.now() });
-        saveStore(p);
-      }
-      return { ok: true, message: 'Claimed +50 coins!' };
-    }
-    if (action === 'blook.equip') {
-      p.equipped = args.equipped || [args.id];
-      saveStore(p);
-      return { ok: true, message: 'Equipment updated!' };
-    }
-    if (action === 'pack.create') {
-      const created = { id: `pack-${Date.now()}`, name: args.name || 'Custom Pack', description: args.description || '', price: Number(args.price || 25), approved: true, creator: p.name, blooks: args.blooks || DEFAULT_PACKS[0].blooks };
-      p.packs = [...(p.packs || DEFAULT_PACKS), created];
-      p.stats.created = (p.stats.created || 0) + 1;
-      saveStore(p);
-      return { ok: true, message: `Created ${created.name}!` };
-    }
-    saveStore(p);
-    return { ok: true, message: 'Saved!' };
-  }
-  return { ok: true };
-}
-
 export function Brand({ compact = false }) {
   return <span className="brand"><Crown size={20} />{!compact && <strong>LOOTLET</strong>}</span>;
 }
@@ -166,8 +88,44 @@ export function useClock(delay = 1000) {
   return clock + (offset || 0);
 }
 
-export function useLive() {
-  return { connected: true, send: () => {} };
+export function useLive({ enabled = true, watch, receive } = {}) {
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef(null);
+  const receiveRef = useRef(receive);
+  receiveRef.current = receive;
+  const watchRef = useRef(watch);
+  watchRef.current = watch;
+  const [localMode, setLocalMode] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    ensureApiMode().then(mode => { if (mode === 'local') setLocalMode(true); });
+    if (apiMode === 'local') { setLocalMode(true); return; }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
+    wsRef.current = ws;
+    ws.onopen = () => setConnected(true);
+    ws.onclose = () => setConnected(false);
+    ws.onerror = () => setConnected(false);
+    ws.onmessage = event => {
+      try { receiveRef.current?.(JSON.parse(event.data)); } catch { /* ignore */ }
+    };
+    return () => { ws.close(); wsRef.current = null; setConnected(false); };
+  }, [enabled]);
+
+  useEffect(() => {
+    if (wsRef.current && connected && watchRef.current) {
+      try { wsRef.current.send(JSON.stringify(watchRef.current)); } catch { /* ignore */ }
+    }
+  }, [connected, watch]);
+
+  const send = useCallback(data => {
+    if (localMode) return;
+    try { wsRef.current?.send(JSON.stringify(data)); } catch { /* ignore */ }
+  }, [localMode]);
+
+  if (localMode) return { connected: true, send };
+  return { connected, send };
 }
 export function PageTitle({ icon: Icon, eyebrow = 'THE COLLECTOR’S VAULT', title, description, action }) {
   return <div className="page-heading"><div>{Icon && <div className="eyebrow"><Icon size={15} />{eyebrow}</div>}<h1>{title}</h1><p>{description}</p></div>{action && <div>{action}</div>}</div>;
@@ -186,7 +144,10 @@ export function Rarity({ value }) { return <span className={`pill rarity-${(valu
 export function Price({ value, gem = false }) { const Icon = gem ? Gem : Coins; return <span className={`price ${gem ? 'gem' : ''}`}><Icon size={15} /> {format(value)}</span>; }
 export function Progress({ current, max, colour = 'gold' }) { return <div className={`progress ${colour}`} role="progressbar" aria-valuemin={0} aria-valuemax={max || 1} aria-valuenow={Math.min(current || 0, max || 1)}><span style={{ width: `${Math.max(0, Math.min(100, (current || 0) / (max || 1) * 100))}%` }} /></div>; }
 export function Image({ id, alt = '', size = 160, className = '', fallback: Fallback = Package }) {
-  return id ? <img className={`art ${className}`} loading="lazy" src={art(id, size)} alt={alt} onError={event => { if (!event.currentTarget.src.endsWith(directArt(id))) event.currentTarget.src = directArt(id); }} /> : <div className={`art fallback ${className}`}><Fallback size={28} /></div>;
+  const [stage, setStage] = useState(0);
+  useEffect(() => { setStage(0); }, [id]);
+  if (!id || stage > 1) return <div className={`art fallback ${className}`}><Fallback size={28} /></div>;
+  return <img className={`art ${className}`} loading="lazy" src={stage === 0 ? art(id, size) : directArt(id)} alt={alt} onError={() => setStage(value => value + 1)} />;
 }
 
 export function Loading({ label = 'Opening the vault…' }) { return <div className="loading" role="status"><i />{label}</div>; }
@@ -200,7 +161,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search…' }) {
 }
 
 export function CollectionTile({ item, onClick, action }) {
-  return <div className={`collectible ${item.discovered ? '' : 'locked'}`} onClick={onClick}><Image id={item.art} alt={item.name} /><strong>{item.discovered ? item.name : '???'}</strong><Rarity value={item.rarity} />{item.count > 0 && <small>×{item.count}</small>}{action}</div>;
+  return <button type="button" className={`collectible ${item.discovered ? '' : 'locked'}`} onClick={() => onClick?.(item)}><Image id={item.art} alt={item.discovered ? item.name : ''} /><strong>{item.discovered ? item.name : '???'}</strong><Rarity value={item.rarity} />{item.quantity > 1 && <small>×{item.quantity}</small>}{action}</button>;
 }
 
 
