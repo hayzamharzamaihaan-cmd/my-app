@@ -7,6 +7,23 @@ const MIGRATION_DIRS = [
   'server/migrations',
 ];
 
+// Recursively collect .sql files so both flat files (server/migrations/0001_xxx.sql)
+// and nested Netlify-style migrations (netlify/.../20261203110051_xxx/migration.sql)
+// are discovered and applied in the correct order.
+async function findSqlFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const results = [];
+  for (const entry of entries) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...await findSqlFiles(fullPath));
+    } else if (entry.name.endsWith('.sql')) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
 async function migrate() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
@@ -25,16 +42,16 @@ async function migrate() {
   `);
 
   for (const dir of MIGRATION_DIRS) {
-    let files;
-    try { files = await readdir(dir); } catch { continue; }
-    const sqlFiles = files.filter(f => f.endsWith('.sql')).sort();
+    let sqlFiles;
+    try { sqlFiles = await findSqlFiles(dir); } catch { continue; }
+    sqlFiles.sort();
 
     for (const file of sqlFiles) {
-      const migrationId = `${dir}/${file}`;
+      const migrationId = file;
       const done = await client.query('SELECT 1 FROM lootlet_migrations WHERE id = $1', [migrationId]);
       if (done.rows.length) { console.log(`  skip ${migrationId}`); continue; }
 
-      const sql = await readFile(join(dir, file), 'utf8');
+      const sql = await readFile(file, 'utf8');
       const statements = sql.split('--> statement-breakpoint').map(s => s.trim()).filter(Boolean);
       for (const stmt of statements) {
         await client.query(stmt);

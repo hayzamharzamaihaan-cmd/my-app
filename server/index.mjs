@@ -42,7 +42,11 @@ function serveStatic(res, pathname) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  // Use x-forwarded-proto/host when behind a reverse proxy (Render, etc.)
+  // so that url.origin matches the browser's Origin header for the CSRF check.
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  const url = new URL(req.url, `${proto}://${host}`);
 
   if (url.pathname.startsWith('/api/')) {
     const headers = new Headers();
@@ -86,7 +90,11 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', async (req, socket, head) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  // Use x-forwarded-proto/host when behind a reverse proxy (Render, etc.)
+  // so that url.origin matches the browser's Origin header for the CSRF check.
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  const url = new URL(req.url, `${proto}://${host}`);
   if (url.pathname !== '/api/live') { socket.destroy(); return; }
 
   const cookie = req.headers.cookie || '';
