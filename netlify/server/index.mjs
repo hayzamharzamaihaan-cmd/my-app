@@ -1,8 +1,9 @@
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { getDb } from '../../db/index.ts';
 import { packs, players, messages, records } from '../../db/schema.ts';
-import { period } from '../../src/rules.js';
+import { badges, period } from '../../src/rules.js';
 import { AppError, assert, byId, first, getPlayer, getPack, history, idOf, inventory, list, mine, needsOwner, now, num, oneOf, put, related, str, transaction, uid, update } from './core.mjs';
+import { hackerView } from './hacker.mjs';
 import { bazaarView, collectionView, marketView, myPacks, packActions, packData } from './packs.mjs';
 import { chatView, clansView, findPlayers, membership, socialActions, tradesView } from './social.mjs';
 import { activeEvents, gamesView, islandsView, leaderboardView, ownerView, worldActions } from './world.mjs';
@@ -92,6 +93,15 @@ async function state(db, user, url) {
     }
     return { events, entries, rankings };
   }
+  if (view === 'hacker') return hackerView(db, user);
+  if (view === 'badges') {
+    if (user?.owner) {
+      const ownerBadge = (await mine(db, 'badge', user.id)).find(row => row.status === 'awarded' && row.data.badge === 'owner');
+      if (!ownerBadge) await put(db, 'badge', user.id, { badge: 'owner' }, 'awarded');
+    }
+    const playerBadges = user ? (await mine(db, 'badge', user.id)).filter(row => row.status === 'awarded') : [];
+    return { badges, earned: playerBadges.map(row => row.data.badge) };
+  }
   if (['home', 'rewards', 'achievements', 'settings', 'notifications'].includes(view)) {
     const [claims, notices, settings, events, market, collection, trades, member] = await Promise.all([
       owner ? list(db, 'reward', and(eq(records.owner, owner), gt(records.created, new Date(Date.now() - 8 * 86_400_000).toISOString())), 300) : [],
@@ -100,7 +110,7 @@ async function state(db, user, url) {
     ]);
     const config = settings?.data ?? {};
     if (view === 'achievements') return { claims: (await mine(db, 'reward', owner, 1000)).filter(row => row.data.id.startsWith('achievement:')).map(row => row.data.id) };
-    return { claims: claims.map(row => row.data.id), notices, rewards: { daily: config.dailyCoins ?? 75, hourly: config.hourlyCoins ?? 25, gems: config.dailyGems ?? 2 }, announcement: config.announcement, tagline: config.tagline, maintenance: Boolean(config.maintenance),
+    return { claims: claims.map(row => row.data.id), notices, rewards: { daily: config.dailyCoins ?? 75, hourlyMin: 100, hourlyMax: 1000, gems: config.dailyGems ?? 2 }, announcement: config.announcement, tagline: config.tagline, maintenance: Boolean(config.maintenance),
       events, featured: config.marketEnabled === false ? [] : (market.listings ?? []).filter(item => item.featured), collection, trades: (trades.trades ?? []).slice(0, 3), clan: member ? (await byId(db, 'clan', member.related))?.data.name : null, featuredIslands: view === 'home' ? (await islandsView(db, user)).islands.filter(row => row.public).slice(0, 3) : [] };
   }
   throw new AppError('Page not found.', 404);

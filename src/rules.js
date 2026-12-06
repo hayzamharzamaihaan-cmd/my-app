@@ -1,4 +1,17 @@
 export const rarities = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Exclusive'];
+
+export const badges = [
+  { id: 'owner', name: 'Owner', description: 'Exclusive to the verified Lootlet owner.', icon: 'Crown', color: '#FFD700', exclusive: true },
+  { id: 'co-owner', name: 'Co-Owner', description: 'For officially appointed co-owners.', icon: 'Crown', color: '#C0C0C0' },
+  { id: 'artist', name: 'Artist', description: 'For official Lootlet artwork creators.', icon: 'Palette', color: '#FF6B6B' },
+  { id: 'supporter', name: 'Supporter', description: 'For recognised Lootlet supporters.', icon: 'Heart', color: '#FF4757' },
+  { id: 'verified', name: 'Verified', description: 'For officially verified accounts.', icon: 'BadgeCheck', color: '#3B82F6' },
+  { id: 'moderator', name: 'Moderator', description: 'For trusted community moderators.', icon: 'Shield', color: '#2ED573' },
+  { id: 'og', name: 'OG', description: 'For recognised early Lootlet members.', icon: 'Gem', color: '#7C3AED' },
+  { id: 'champion', name: 'Champion', description: 'For outstanding community achievements.', icon: 'Trophy', color: '#F59E0B' },
+  { id: 'vip', name: 'VIP', description: 'For specially recognised members.', icon: 'Sparkles', color: '#EC4899' },
+  { id: 'beta-tester', name: 'Beta Tester', description: 'For players who helped test Lootlet.', icon: 'Zap', color: '#10B981' },
+];
 export const channels = ['general', 'trading', 'fishing', 'gaming', 'community'];
 export const locations = {
   'Amber Pier': { level: 1, fish: [['Goldfin Minnow', 'Common', 8], ['Copper Koi', 'Uncommon', 14], ['Lantern Ray', 'Rare', 30]] },

@@ -7,6 +7,8 @@ import handler, { identity, setupWebSocket } from '../netlify/server/index.mjs';
 import { getDb } from '../db/index.ts';
 import { getPlayer } from '../netlify/server/core.mjs';
 import { verifyToken } from './auth.mjs';
+import { onlinePlayerIds, broadcastHacker } from '../netlify/server/realtime.mjs';
+import { triggerAttacks, expireAttacks, hackerConfig } from '../netlify/server/hacker.mjs';
 
 const PORT = process.env.PORT || 3000;
 const DIST = join(process.cwd(), 'dist');
@@ -121,3 +123,19 @@ server.on('upgrade', async (req, socket, head) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Lootlet server running on port ${PORT}`);
 });
+
+// Hacker Event scheduler — runs every 60s to trigger attacks for online
+// players and expire stale attacks. Offline players are never penalised.
+setInterval(async () => {
+  try {
+    const db = getDb();
+    const online = onlinePlayerIds();
+    await expireAttacks(db, online);
+    const newAttacks = await triggerAttacks(db, online);
+    for (const attack of newAttacks) {
+      broadcastHacker(attack.playerId, { kind: 'hacker-attack' });
+    }
+  } catch (error) {
+    console.error('Hacker Event scheduler error:', error?.message || error);
+  }
+}, 60_000);

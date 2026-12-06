@@ -88,7 +88,7 @@ export function Home() {
 export function Rewards() {
   const { player, sessionLoading } = useApp();
   const { data } = useData('rewards', '', 0, Boolean(player));
-  return <><PageTitle icon={Gift} title="Vault Rewards" description="Collect your daily and hourly rewards, and earn more by completing missions." />{sessionLoading ? <Loading /> : !player ? <Gate title="Claim your vault rewards" /> : <div className="columns"><Panel title="Claim rewards" icon={Gift}><RewardCard type="daily" data={data} /><RewardCard type="hourly" data={data} /><p className="muted small-text">Daily: <Price value={data?.rewards?.daily ?? 75} /> and <Price value={data?.rewards?.gems ?? 2} gem /> · Hourly: <Price value={data?.rewards?.hourly ?? 25} /></p></Panel><Missions data={data} /></div>}</>;
+  return <><PageTitle icon={Gift} title="Vault Rewards" description="Collect your daily and hourly rewards, and earn more by completing missions." />{sessionLoading ? <Loading /> : !player ? <Gate title="Claim your vault rewards" /> : <div className="columns"><Panel title="Claim rewards" icon={Gift}><RewardCard type="daily" data={data} /><RewardCard type="hourly" data={data} /><p className="muted small-text">Daily: <Price value={data?.rewards?.daily ?? 75} /> and <Price value={data?.rewards?.gems ?? 2} gem /> · Hourly: 100–1,000 coins</p></Panel><Missions data={data} /></div>}</>;
 }
 
 export function Notifications() {

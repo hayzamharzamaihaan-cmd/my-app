@@ -12,6 +12,14 @@ const detach = client => {
   if (room) emit(other => other.island === room, { kind: 'depart', id: client.user.id });
 };
 
+export function onlinePlayerIds() {
+  return new Set([...clients].map(c => c.user.id));
+}
+
+export function broadcastHacker(playerId, payload) {
+  emit(client => client.user.id === playerId, payload);
+}
+
 export function invalidate(signal = {}) {
   if (signal.room) emit(client => client.room === signal.room, { kind: 'chat' });
   if (signal.game) emit(() => true, { kind: 'game', id: signal.game });

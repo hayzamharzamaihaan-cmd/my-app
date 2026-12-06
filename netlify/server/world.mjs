@@ -1,9 +1,10 @@
 import { and, count, desc, eq, gt, gte, inArray, or, sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { blooks, ledger, packs, players, records } from '../../db/schema.ts';
-import { achievements, fishLevel, level, locations, missions, modes, period, props, quizzes } from '../../src/rules.js';
+import { achievements, badges, fishLevel, level, locations, missions, modes, period, props, quizzes } from '../../src/rules.js';
 import { assert, award, balance, byId, changeStock, first, getPlayer, idOf, inventory, list, mine, needsOwner, notify, now, num, oneOf, progress, put, related, str, uid, update } from './core.mjs';
 import { blocked, roomCode } from './social.mjs';
+import { hackerActions } from './hacker.mjs';
 
 const active = eq(records.status, 'active');
 const configuration = async db => (await byId(db, 'config', 'platform'))?.data ?? {};
@@ -68,6 +69,7 @@ async function joinIsland(db, user, island, invited = false, byCode = false) {
 const coordinate = value => { const numeric = Number(value); assert(Number.isFinite(numeric) && Math.abs(numeric) <= 80, 'Placement is outside your island.'); return Math.round(numeric * 10) / 10; };
 
 export const worldActions = {
+  ...hackerActions,
   async 'reward.claim'(db, user, body) {
     const type = oneOf(body.type, ['daily', 'hourly', 'achievement', 'mission']);
     let id = `${type}:${period(type)}`;
@@ -75,7 +77,7 @@ export const worldActions = {
     let label;
     if (type === 'daily' || type === 'hourly') {
       const config = await configuration(db);
-      amounts = type === 'daily' ? { coins: config.dailyCoins ?? 75, gems: config.dailyGems ?? 2, xp: config.dailyXp ?? 15 } : { coins: config.hourlyCoins ?? 25, xp: config.hourlyXp ?? 5 };
+      amounts = type === 'daily' ? { coins: config.dailyCoins ?? 75, gems: config.dailyGems ?? 2, xp: config.dailyXp ?? 15 } : { coins: randomInt(100, 1001), xp: config.hourlyXp ?? 5 };
       label = type === 'daily' ? 'Daily reward' : 'Hourly reward';
     } else if (type === 'achievement') {
       const entry = assert(achievements.find(row => row[0] === body.id), 'Unknown achievement.');
@@ -342,6 +344,33 @@ export const worldActions = {
     if (previous) await update(db, previous, { data }); else await put(db, 'config', user.id, data, 'active', '', 'platform');
     await put(db, 'audit', user.id, { action: 'platform.settings' });
     return { message: 'Platform settings updated.' };
+  },
+  async 'gems.exchange'(db, user, body) {
+    const amount = num(body.amount ?? 1, 1, 10000);
+    const cost = amount * 1000;
+    await balance(db, user.id, 'Gem exchange', { coins: -cost, gems: amount });
+    return { message: `Exchanged ${cost} coins for ${amount} gem${amount > 1 ? 's' : ''}.` };
+  },
+  async 'badge.award'(db, user, body) {
+    needsOwner(user);
+    const badgeId = str(body.badge, 30);
+    const badge = assert(badges.find(b => b.id === badgeId), 'Unknown badge.');
+    assert(badgeId !== 'owner', 'The Owner badge is exclusively reserved.', 403);
+    const target = assert(await getPlayer(db, idOf(body.player)), 'Player not found.', 404);
+    const existing = (await mine(db, 'badge', target.id)).find(row => row.status === 'awarded' && row.data.badge === badgeId);
+    assert(!existing, 'This player already has this badge.');
+    await put(db, 'badge', target.id, { badge: badgeId }, 'awarded');
+    await notify(db, target.id, `You received the ${badge.name} badge!`, '/play/badges');
+    return { message: `${badge.name} badge awarded to ${target.name}.` };
+  },
+  async 'badge.revoke'(db, user, body) {
+    needsOwner(user);
+    const badgeId = str(body.badge, 30);
+    assert(badgeId !== 'owner', 'The Owner badge cannot be revoked.', 403);
+    const target = assert(await getPlayer(db, idOf(body.player)), 'Player not found.', 404);
+    const existing = assert((await mine(db, 'badge', target.id)).find(row => row.status === 'awarded' && row.data.badge === badgeId), 'This player does not have this badge.');
+    await update(db, existing, { status: 'revoked' });
+    return { message: 'Badge revoked.' };
   },
 };
 
