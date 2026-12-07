@@ -123,7 +123,6 @@ function App() {
         if (callback?.type === 'recovery') setAuth('password');
         else if (callback?.type === 'invite' && callback.token) { invite.current = callback.token; setAuth('invite'); }
         else if (callback?.type === 'confirmation') flash('Email confirmed. Welcome to Lootlet.');
-        await getUser();
       } catch (error) { if (location.hash) flash(error.message, true); }
       if (cancelled) return;
       await refreshMe();

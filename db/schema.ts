@@ -33,7 +33,7 @@ export const records = pgTable('lootlet_records', {
 
 export const messages = pgTable('lootlet_messages', {
   id: serial().primaryKey(), room: text().notNull(), owner: text().notNull().references(() => players.id),
-  body: text().notNull(), role: text().default('player').notNull(), created: date('created'),
+  body: text().notNull(), role: text().default('player').notNull(), replyTo: integer('reply_to'), created: date('created'),
 }, table => [index('lootlet_messages_room_idx').on(table.room, table.id), index('lootlet_messages_owner_idx').on(table.owner, table.id)]);
 
 export const ledger = pgTable('lootlet_ledger', {

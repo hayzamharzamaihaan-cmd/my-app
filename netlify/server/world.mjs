@@ -318,6 +318,17 @@ export const worldActions = {
     await put(db, 'audit', user.id, { action: `player.${mode}`, target: target.id });
     return { message: 'Player updated.', signal: mode === 'suspend' ? { kick: target.id } : undefined };
   },
+  async 'owner.balance'(db, user, body) {
+    needsOwner(user);
+    const target = assert(await getPlayer(db, idOf(body.id)), 'Player not found.');
+    const reason = str(body.reason, 120);
+    const coins = num(body.coins ?? 0, -1_000_000, 1_000_000);
+    const gems = num(body.gems ?? 0, -1_000_000, 1_000_000);
+    assert(coins !== 0 || gems !== 0, 'Enter a coin or gem adjustment.');
+    await balance(db, target.id, `Owner adjustment: ${reason}`, { coins, gems }, { by: user.id, reason });
+    await put(db, 'audit', user.id, { action: 'player.balance', target: target.id, reason, coins, gems });
+    return { message: `${target.name}: ${coins >= 0 ? '+' : ''}${coins} coins, ${gems >= 0 ? '+' : ''}${gems} gems.` };
+  },
   async 'owner.report'(db, user, body) {
     needsOwner(user);
     const report = assert(await byId(db, 'report', idOf(body.id)), 'Report not found.');
@@ -394,5 +405,6 @@ export async function ownerView(db, user) {
   return { counts: { Players: playerCount, 'Active now': online, 'New (24h)': recent, Packs: packCount, Blooks: blookCount, Trades: trades, 'Bazaar listings': bazaar, 'Fishing casts': fishing, Games: games, 'AI requests': ai },
     config: await configuration(db), reports: await list(db, 'report'), listings: await list(db, 'market'), events: await list(db, 'event'), audit: await list(db, 'audit', undefined, 30),
     accounts: await db.select().from(players).orderBy(desc(players.created)).limit(100), packs: await db.select().from(packs).orderBy(desc(packs.created)).limit(100), islands: await list(db, 'island'),
-    blooks: await db.select().from(blooks).limit(200), transactions: await db.select().from(ledger).orderBy(desc(ledger.id)).limit(50) };
+    blooks: await db.select().from(blooks).limit(200), transactions: await db.select().from(ledger).orderBy(desc(ledger.id)).limit(50),
+    hacker: (await list(db, 'hacker-player', undefined, 5000)).map(row => ({ owner: row.owner, points: row.data.points || 0, credits: row.data.credits || 0, defended: row.data.defended || 0, breached: row.data.breached || 0 })) };
 }

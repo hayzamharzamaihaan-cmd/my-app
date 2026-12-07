@@ -59,6 +59,7 @@ async function state(db, user, url) {
   assert(user || publicViews.has(view), 'Sign in to continue.', 401);
   const owner = user?.id;
   const player = user?.player;
+  if (view === 'players') return { players: await findPlayers(db, assert(user, 'Sign in to continue.', 401), str(url.searchParams.get('q'), 32, false)) };
   if (view === 'pack-hub') {
     const other = url.searchParams.get('edit');
     if (other) needsOwner(user);

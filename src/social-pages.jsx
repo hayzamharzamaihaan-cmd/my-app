@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, AtSign, Ban, Bot, Check, Crown, Flag, Gem, Hash, MessageCircle, Plus, Send, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeftRight, AtSign, Ban, Bot, Check, CornerUpLeft, Crown, Flag, Gem, Hash, MessageCircle, Plus, Send, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { channels } from './rules.js';
 import { DataError, date, Empty, Gate, Image, Link, Loading, Modal, PageTitle, Panel, PlayerSearch, Price, Rarity, Status, time, useApp, useData, useLive } from './ui.jsx';
 
@@ -24,6 +24,12 @@ export function Trade() {
   {editing && <Modal title="Your offer" close={() => setEditing(null)}><p>Updating your offer resets both confirmations.</p>{items.length ? <div className="offer-options">{items.map(item => <label className="row check" key={item.id}><input type="checkbox" checked={offer.includes(item.id)} onChange={event => setOffer(old => event.target.checked ? [...old, item.id] : old.filter(id => id !== item.id))} /><Image id={item.art} /><strong>{item.name}</strong><Rarity value={item.rarity} /></label>)}</div> : <Empty compact title="You have no owned Blooks" />}<button className="button primary spaced" onClick={async () => { if (await update(editing, 'offer', { items: offer })) setEditing(null); }}>Save offer</button></Modal>}</>;
 }
 
+function MessageBody({ text, people }) {
+  const names = new Set(Object.values(people || {}).map(person => person?.name?.toLowerCase()).filter(Boolean));
+  if (!text.includes('@') || !names.size) return <p>{text}</p>;
+  return <p>{text.split(/(@[A-Za-z0-9_]+)/g).map((token, index) => token.startsWith('@') && names.has(token.slice(1).toLowerCase()) ? <mark className="mention" key={index}>{token}</mark> : token)}</p>;
+}
+
 export function Chat({ embeddedRoom = '', compact = false }) {
   const { player, sessionLoading, action, route, navigate } = useApp();
   const [room, setRoom] = useState(embeddedRoom || (route.search.get('clan') ? `clan:${route.search.get('clan')}` : route.search.has('bot') && player ? `bot:${player.id}` : 'global:general'));
@@ -32,11 +38,13 @@ export function Chat({ embeddedRoom = '', compact = false }) {
   const [help, setHelp] = useState(false);
   const [friends, setFriends] = useState(false);
   const [report, setReport] = useState(null);
+  const [replyTo, setReplyTo] = useState(null);
   const log = useRef(null);
   const readable = useRef('');
   const { data, error, reload } = useData('chat', `room=${encodeURIComponent(room)}`, 7000, Boolean(player));
   const bot = room.startsWith('bot:');
   const { connected } = useLive({ enabled: Boolean(player) && !bot, watch: { kind: 'watch', room }, receive: event => { if (event.kind === 'chat') reload(); } });
+  useEffect(() => { setReplyTo(null); }, [room]);
   const last = data?.messages.at(-1)?.id;
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -56,7 +64,7 @@ export function Chat({ embeddedRoom = '', compact = false }) {
     if (command || bot) {
       if (!compact) setRoom(`bot:${player.id}`);
       if (await action('bot.ask', { text: command ? text.replace(/^\/ai\s*/i, '') : text })) { setDraft(''); if (compact) navigate('chat', '', 'bot=1'); }
-    } else if (await action('chat.send', { room, text })) setDraft('');
+    } else if (await action('chat.send', { room, text, reply: replyTo?.id })) { setDraft(''); setReplyTo(null); }
     setBusy(false);
   }
   const people = data?.people ?? {};
@@ -71,9 +79,10 @@ export function Chat({ embeddedRoom = '', compact = false }) {
     <Panel className="chat-main"><div className="chat-head"><div>{bot ? <img src="/img/mascot.svg" alt="" /> : <Hash size={20} />}<strong>{roomTitle}</strong>{bot && <span className="pill bot-pill"><Check size={11} /> BOT</span>}</div>{bot ? <button className="button secondary small" disabled={busy || !data?.messages.length} onClick={() => action('bot.clear')}>Clear conversation</button> : <span className="chat-live"><span className={`presence ${connected ? 'online' : ''}`} />{connected ? 'Live' : 'Reconnecting'}</span>}</div>
     <div aria-live="polite" className="chat-log" ref={log}>{error ? <DataError error={error} retry={reload} /> : !data ? <Loading /> : data.messages.length ? data.messages.map(msg => <article key={msg.id} className={`message ${msg.role === 'bot' ? 'bot-message' : ''}`}>
       {msg.role === 'bot' ? <img className="message-avatar" src="/img/mascot.svg" alt="" /> : people[msg.owner]?.art ? <Image id={people[msg.owner].art} className="message-avatar" /> : <span className="message-avatar initial">{people[msg.owner]?.name?.slice(0, 1).toUpperCase() || '?'}</span>}
-      <div><div className="message-meta"><strong>{msg.role === 'bot' ? 'Lootlet Bot' : people[msg.owner]?.name || 'Collector'}</strong>{msg.role === 'bot' && <span className="pill bot-pill">BOT</span>}<time>{time(msg.created)}</time></div><p>{msg.body}</p></div>
-      {msg.owner !== player.id && !bot && <div className="message-actions"><button type="button" className="icon-button" aria-label="Report message" onClick={() => setReport(msg)}><Flag size={14} /></button><button type="button" className="icon-button" aria-label="Block sender" onClick={async () => { if (await action('chat.block', { id: msg.owner }) && room.startsWith('friend:')) setRoom('global:general'); }}><Ban size={14} /></button>{data.canModerate && <button type="button" className="icon-button" aria-label="Moderate message" onClick={() => action('chat.remove', { id: msg.id })}><Trash2 size={14} /></button>}</div>}
+      <div><div className="message-meta"><strong>{msg.role === 'bot' ? 'Lootlet Bot' : people[msg.owner]?.name || 'Collector'}</strong>{msg.role === 'bot' && <span className="pill bot-pill">BOT</span>}<time>{time(msg.created)}</time></div>{msg.replyTo && data.replies?.[msg.replyTo] && <div className="reply-quote"><strong>{people[data.replies[msg.replyTo].owner]?.name || 'Collector'}</strong> {data.replies[msg.replyTo].body.slice(0, 90)}</div>}<MessageBody text={msg.body} people={people} /></div>
+      {msg.owner !== player.id && !bot && <div className="message-actions"><button type="button" className="icon-button" aria-label="Reply to message" onClick={() => setReplyTo(msg)}><CornerUpLeft size={14} /></button><button type="button" className="icon-button" aria-label="Report message" onClick={() => setReport(msg)}><Flag size={14} /></button><button type="button" className="icon-button" aria-label="Block sender" onClick={async () => { if (await action('chat.block', { id: msg.owner }) && room.startsWith('friend:')) setRoom('global:general'); }}><Ban size={14} /></button>{data.canModerate && <button type="button" className="icon-button" aria-label="Moderate message" onClick={() => action('chat.remove', { id: msg.id })}><Trash2 size={14} /></button>}</div>}
     </article>) : <Empty compact icon={bot ? Bot : MessageCircle} title={bot ? 'Start a private conversation' : 'No messages yet'} description={bot ? 'Ask about anything in Lootlet. Only you can read these messages.' : 'Say hello to this channel.'} />}{busy && bot && <p className="typing">Lootlet Bot is typing…</p>}</div>
+    {replyTo && <div className="reply-banner"><span>Replying to <strong>{people[replyTo.owner]?.name || 'Collector'}</strong></span><button type="button" className="icon-button" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X size={14} /></button></div>}
     <form className="chat-compose" onSubmit={submit}><input maxLength={bot ? 600 : 500} placeholder={bot ? 'Ask Lootlet Bot…' : `Message ${roomTitle}…`} aria-label="Message" value={draft} onChange={event => setDraft(event.target.value)} /><button className="button primary" aria-label="Send message" disabled={!draft.trim() || busy} type="submit"><Send size={17} /></button></form>{!compact && <div className="chat-hint"><button type="button" className="plain" onClick={() => setHelp(true)}>/help</button> for commands · <button type="button" className="plain" onClick={() => setRoom(`bot:${player.id}`)}>/ai</button> for private bot chat</div>}</Panel>
   </div>}
   {help && <Modal title="Chat commands" close={() => setHelp(false)}><div className="row"><strong>/ai [message]</strong><span>Ask Lootlet Bot privately.</span></div><div className="row"><strong>/help</strong><span>Show available commands.</span></div></Modal>}
