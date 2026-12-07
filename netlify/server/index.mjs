@@ -2,7 +2,7 @@ import { and, desc, eq, gt } from 'drizzle-orm';
 import { getDb } from '../../db/index.ts';
 import { packs, players, messages, records } from '../../db/schema.ts';
 import { badges, period } from '../../src/rules.js';
-import { AppError, assert, byId, first, getPlayer, getPack, history, idOf, inventory, list, mine, needsOwner, now, num, oneOf, put, related, str, transaction, uid, update } from './core.mjs';
+import { AppError, assert, byId, first, getPlayer, getPack, grantHourlyRewards, history, idOf, inventory, list, mine, needsOwner, now, num, oneOf, put, related, str, transaction, uid, update } from './core.mjs';
 import { hackerView } from './hacker.mjs';
 import { bazaarView, collectionView, marketView, myPacks, packActions, packData } from './packs.mjs';
 import { chatView, clansView, findPlayers, membership, socialActions, tradesView } from './social.mjs';
@@ -59,6 +59,7 @@ async function state(db, user, url) {
   assert(user || publicViews.has(view), 'Sign in to continue.', 401);
   const owner = user?.id;
   const player = user?.player;
+  if (view === 'players') return { players: await findPlayers(db, assert(user, 'Sign in to continue.', 401), str(url.searchParams.get('q'), 32, false)) };
   if (view === 'pack-hub') {
     const other = url.searchParams.get('edit');
     if (other) needsOwner(user);
@@ -197,10 +198,26 @@ export default async function handler(req, context) {
     if (req.method === 'POST') assert(origin === url.origin, 'Cross-origin requests are not allowed.', 403);
     const user = await identity(req, context);
     if (endpoint === '/api/me' && req.method === 'GET') {
+      if (!user) return Response.json({ player: null, owner: false, unread: 0, clock: Date.now() }, options);
+      // Automatic hourly reward: catch up any owed hourly buckets for this
+      // player (including while they were offline) before reporting balances.
+      const current = Number(period('hourly'));
+      const peek = await getPlayer(getDb(), user.id);
+      const behind = peek && !(Number(peek.stats?.hourlyBucket) >= current);
+      let player = user.player, hourlyGrant = { coins: 0, count: 0 };
+      if (behind) {
+        const granted = await transaction(async tx => {
+          const fresh = assert(await getPlayer(tx, user.id), 'Player account not found.', 404);
+          const grant = await grantHourlyRewards(tx, fresh, current);
+          return { player: await getPlayer(tx, user.id), grant };
+        });
+        player = granted.player; hourlyGrant = granted.grant;
+      }
       const db = getDb();
       const withheld = ['suspended'];
-      const player = user ? Object.fromEntries(Object.entries(user.player).filter(([key]) => !withheld.includes(key))) : null;
-      return Response.json({ player, owner: Boolean(user?.owner), unread: user ? (await mine(db, 'notice', user.id, 40)).filter(row => row.status === 'unread').length : 0, clock: Date.now() }, options);
+      const safe = Object.fromEntries(Object.entries(player).filter(([key]) => !withheld.includes(key)));
+      const unread = (await mine(db, 'notice', user.id, 40)).filter(row => row.status === 'unread').length;
+      return Response.json({ player: safe, owner: Boolean(user.owner), unread, clock: Date.now(), hourlyGrant }, options);
     }
     const db = getDb();
     if (endpoint === '/api/state' && req.method === 'GET') return Response.json(await state(db, user, url), options);

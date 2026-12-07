@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, ne, notInArray, or } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { messages, players, records } from '../../db/schema.ts';
 import { channels } from '../../src/rules.js';
@@ -39,8 +39,10 @@ export async function chatView(db, user, room) {
   const unread = {};
   const lastMessages = await db.selectDistinctOn([messages.room], { id: messages.id, room: messages.room }).from(messages).where(and(or(...rooms.map(id => eq(messages.room, id))), ne(messages.owner, user.id), ne(messages.role, 'removed'), ignored.size ? notInArray(messages.owner, [...ignored]) : undefined)).orderBy(messages.room, desc(messages.id));
   for (const last of lastMessages) if (last.id > (reads.find(row => row.related === last.room)?.data.last || 0)) unread[last.room] = true;
-  return { messages: visible, friends: accepted, blocks: blocks.filter(row => row.owner === user.id && row.status === 'active'), clan: member?.related, canModerate: user.owner || (user.player.settings.role === 'moderator' && scope.startsWith('global:')) || (leader(member) && scope === `clan:${member.related}`),
-    people: await profiles(db, [user.id, ...visible.map(row => row.owner), ...accepted.flatMap(row => [row.owner, row.related]), ...ignored]), unread };
+  const replyIds = [...new Set(visible.map(row => row.replyTo).filter(Boolean))];
+  const quoted = replyIds.length ? await db.select({ id: messages.id, owner: messages.owner, body: messages.body }).from(messages).where(inArray(messages.id, replyIds)) : [];
+  return { messages: visible, replies: Object.fromEntries(quoted.map(row => [row.id, row])), friends: accepted, blocks: blocks.filter(row => row.owner === user.id && row.status === 'active'), clan: member?.related, canModerate: user.owner || (user.player.settings.role === 'moderator' && scope.startsWith('global:')) || (leader(member) && scope === `clan:${member.related}`),
+    people: await profiles(db, [user.id, ...visible.map(row => row.owner), ...quoted.map(row => row.owner), ...accepted.flatMap(row => [row.owner, row.related]), ...ignored]), unread };
 }
 export async function tradesView(db, owner) {
   const trades = await involved(db, 'trade', owner);
@@ -97,10 +99,23 @@ export const socialActions = {
     assert(!(config?.data.filters ?? []).some(word => text.toLowerCase().includes(word)), 'This message contains filtered text.');
     const last = await first(db.select().from(messages).where(eq(messages.owner, user.id)).orderBy(desc(messages.id)).limit(1));
     assert(!last || Date.now() - Date.parse(last.created) >= 1500, 'Wait a moment before sending another message.', 429);
-    await db.insert(messages).values({ room, owner: user.id, body: text });
+    const replyTo = body.reply ? num(body.reply, 1, 2_147_483_647) : null;
+    if (replyTo) {
+      const quoted = await first(db.select().from(messages).where(eq(messages.id, replyTo)));
+      assert(quoted && quoted.room === room, 'You can only reply to a message in this room.');
+    }
+    await db.insert(messages).values({ room, owner: user.id, body: text, replyTo });
     if (room.startsWith('friend:')) {
       const row = await byId(db, 'friend', room.split(':')[1]);
       await notify(db, row.owner === user.id ? row.related : row.owner, `${user.player.name} sent a private message.`, '/play/chat');
+    }
+    if (text.includes('@')) {
+      const roster = await db.select({ id: players.id, name: players.name }).from(players).where(eq(players.suspended, false)).limit(2000);
+      const lower = text.toLowerCase();
+      for (const person of roster) {
+        if (person.id === user.id) continue;
+        if (lower.includes(`@${person.name.toLowerCase()}`)) await notify(db, person.id, `${user.player.name} mentioned you in chat.`, '/play/chat');
+      }
     }
     return { signal: { room } };
   },

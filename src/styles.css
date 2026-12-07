@@ -100,3 +100,21 @@
 .exchange-row{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;font-size:1rem}
 .exchange-row strong{font-weight:800}
 .gems-exchange .muted{margin:.75rem 0}
+
+/* Hacker Event — stage progress and results */
+.hacker-progress{display:flex;flex-direction:column;gap:.4rem;margin-bottom:1rem;color:#94a3b8;font-size:.8rem;font-weight:700}
+.hacker-result strong{display:block;font-size:1rem;margin-top:.25rem}
+.hacker-result strong.gain{color:#22c55e}
+.hacker-result strong.loss{color:#ef4444}
+.hacker-result.success{animation:result-pop .45s ease-out}
+.hacker-result.breach{animation:result-shake .45s ease-out}
+.reward-tier.selected{background:#0f1f15;border-radius:8px;padding-left:.6rem;padding-right:.6rem;border-bottom-color:#22c55e}
+@keyframes result-pop{0%{transform:scale(.85);opacity:.4}100%{transform:scale(1);opacity:1}}
+@keyframes result-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+
+/* Chat replies and mentions */
+.reply-quote{border-left:2px solid #896337;padding-left:7px;margin:3px 0;font-size:11.5px;color:#b99a7d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-quote strong{color:#f2c991;margin-right:4px}
+.reply-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#322319;border:1px solid #563c2a;border-radius:7px;padding:5px 8px;margin-top:8px;font-size:11.5px;color:#cdb59a}
+.reply-banner strong{color:#f2c991}
+.mention{background:#5d411f;color:#ffe7a4;border-radius:4px;padding:0 3px;font-weight:800}
