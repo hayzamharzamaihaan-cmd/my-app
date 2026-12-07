@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { getDb } from '../../db/index.ts';
 import { blooks, ledger, packs, players, records, stock } from '../../db/schema.ts';
 import { period } from '../../src/rules.js';
@@ -82,6 +82,33 @@ export async function award(db, owner, reason, amounts, data) {
       await update(db, clan, { data: { ...clan.data, scopes, xp: (clan.data.xp || 0) + amounts.xp } });
     }
   }
+}
+
+// Automatic hourly coin reward. Grants one random 100–1,000 coin reward per
+// completed hour bucket a player is eligible for, including catch-up for hours
+// missed while offline. Idempotent: each bucket is recorded once under a stable
+// `claim:<player>:hourly:<bucket>` key, so reconnects and concurrent requests
+// never double-credit. Coins only — kept separate from gems, credits and Hacker
+// Points. Runs lazily (on session load) so it needs no Owner Hub config or cron.
+export async function grantHourlyRewards(db, player, current = Number(period('hourly'))) {
+  if (!player || player.suspended) return { coins: 0, count: 0 };
+  const stats = { ...(player.stats || {}) };
+  let last = Number(stats.hourlyBucket);
+  if (!Number.isFinite(last)) last = current - 1; // first time: eligible for the current hour only
+  if (last >= current) return { coins: 0, count: 0 };
+  const cap = 168; // at most one week of back-pay per catch-up
+  const from = Math.max(last + 1, current - cap + 1);
+  let total = 0, count = 0;
+  for (let bucket = from; bucket <= current; bucket++) {
+    const key = `claim:${player.id}:hourly:${bucket}`;
+    const coins = randomInt(100, 1001); // 100–1000 inclusive
+    const [inserted] = await db.insert(records).values({ id: key, kind: 'reward', owner: player.id, related: '', status: 'claimed', data: { id: `hourly:${bucket}`, coins } }).onConflictDoNothing().returning();
+    if (!inserted) continue; // already granted by a concurrent request
+    await balance(db, player.id, 'Hourly reward', { coins });
+    total += coins; count++;
+  }
+  if (count) await db.update(players).set({ stats: { ...stats, hourlyBucket: current } }).where(eq(players.id, player.id));
+  return { coins: total, count };
 }
 
 export async function changeStock(db, owner, kind, item, delta, meta) {

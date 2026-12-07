@@ -108,10 +108,12 @@ function App() {
   const refreshMe = useCallback(async () => {
     try {
       const data = await api('me');
-      setSession(data); setOffset(data.clock - Date.now()); setSessionError(''); return data;
+      setSession(data); setOffset(data.clock - Date.now()); setSessionError('');
+      if (data.hourlyGrant?.coins > 0) flash(`Hourly reward +${data.hourlyGrant.coins} coins${data.hourlyGrant.count > 1 ? ` (${data.hourlyGrant.count} hours)` : ''}`);
+      return data;
     } catch (error) { setSessionError(error.message); return null; }
     finally { setSessionLoading(false); }
-  }, []);
+  }, [flash]);
   const refresh = useCallback(() => setRefresh(value => value + 1), []);
   const syncSession = useCallback(async () => { const session = await refreshMe(); refresh(); if (session?.player) { invite.current = ''; setAuth(''); } }, [refresh, refreshMe]);
   useEffect(() => {
