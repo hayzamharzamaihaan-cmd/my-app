@@ -2,8 +2,9 @@ import { and, count, desc, eq, gt, gte, inArray, or, sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { blooks, ledger, packs, players, records } from '../../db/schema.ts';
 import { achievements, badges, fishLevel, level, locations, missions, modes, period, props, quizzes } from '../../src/rules.js';
-import { assert, award, balance, byId, changeStock, first, getPlayer, idOf, inventory, list, mine, needsOwner, notify, now, num, oneOf, progress, put, related, str, uid, update } from './core.mjs';
+import { assert, award, balance, byId, changeStock, first, getBlook, getPlayer, idOf, inventory, list, mine, needsOwner, notify, now, num, oneOf, progress, put, related, str, uid, update } from './core.mjs';
 import { blocked, roomCode } from './social.mjs';
+import { discover } from './packs.mjs';
 import { hackerActions } from './hacker.mjs';
 
 const active = eq(records.status, 'active');
@@ -383,6 +384,34 @@ export const worldActions = {
     await update(db, existing, { status: 'revoked' });
     return { message: 'Badge revoked.' };
   },
+  async 'owner.gift'(db, user, body) {
+    needsOwner(user);
+    const target = assert(await getPlayer(db, idOf(body.target)), 'Recipient not found.');
+    assert(!target.suspended, 'This account is suspended.', 403);
+    assert(target.id !== user.id, 'You cannot gift to yourself.');
+    assert(Array.isArray(body.gifts) && body.gifts.length > 0, 'Select at least one Blook to gift.');
+    assert(body.gifts.length <= 50, 'Too many gifts in one request.');
+    // Idempotency: a client-supplied key prevents duplicate processing
+    const requestKey = `gift:${str(body.key || uid(), 80)}`;
+    assert(!(await byId(db, 'gift-request', requestKey)), 'This gift request was already processed.');
+    await put(db, 'gift-request', user.id, { key: requestKey }, 'done', '', requestKey);
+    const results = [];
+    for (const gift of body.gifts) {
+      const item = assert(await getBlook(db, idOf(gift.blook)), `Blook not found.`);
+      const quantity = num(gift.quantity, 1, 10000);
+      // Add to recipient's collection — first copy via discover (tracks
+      // first-discovery progress), remaining via direct stock addition.
+      await discover(db, target.id, item);
+      if (quantity > 1) await changeStock(db, target.id, 'blook', item.id, quantity - 1);
+      // Persistent gift history record
+      await put(db, 'gift', user.id, { recipient: target.id, recipientName: target.name, blook: item.id, blookName: item.name, rarity: item.rarity, quantity }, 'sent', target.id);
+      results.push({ blook: item.name, quantity });
+    }
+    const summary = results.map(r => `${r.quantity}× ${r.blook}`).join(', ');
+    await notify(db, target.id, `You received a gift: ${summary}.`, '/play/collection');
+    await put(db, 'audit', user.id, { action: 'owner.gift', target: target.id, gifts: results });
+    return { message: `Gift sent to ${target.name}: ${summary}.` };
+  },
 };
 
 export async function leaderboardView(db, user, requestedScope) {
@@ -406,5 +435,6 @@ export async function ownerView(db, user) {
     config: await configuration(db), reports: await list(db, 'report'), listings: await list(db, 'market'), events: await list(db, 'event'), audit: await list(db, 'audit', undefined, 30),
     accounts: await db.select().from(players).orderBy(desc(players.created)).limit(100), packs: await db.select().from(packs).orderBy(desc(packs.created)).limit(100), islands: await list(db, 'island'),
     blooks: await db.select().from(blooks).limit(200), transactions: await db.select().from(ledger).orderBy(desc(ledger.id)).limit(50),
-    hacker: (await list(db, 'hacker-player', undefined, 5000)).map(row => ({ owner: row.owner, points: row.data.points || 0, credits: row.data.credits || 0, defended: row.data.defended || 0, breached: row.data.breached || 0 })) };
+    hacker: (await list(db, 'hacker-player', undefined, 5000)).map(row => ({ owner: row.owner, points: row.data.points || 0, credits: row.data.credits || 0, defended: row.data.defended || 0, breached: row.data.breached || 0 })),
+    gifts: await list(db, 'gift', undefined, 200) };
 }

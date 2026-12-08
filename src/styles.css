@@ -118,3 +118,10 @@
 .reply-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#322319;border:1px solid #563c2a;border-radius:7px;padding:5px 8px;margin-top:8px;font-size:11.5px;color:#cdb59a}
 .reply-banner strong{color:#f2c991}
 .mention{background:#5d411f;color:#ffe7a4;border-radius:4px;padding:0 3px;font-weight:800}
+.gift-blook-card{cursor:pointer;padding:6px;text-align:center;transition:transform .12s}
+.gift-blook-card.selected{border-color:#f0c060;box-shadow:0 0 0 2px #f0c06055}
+.gift-blook-card .item-cover{height:70px;border-radius:5px}
+.gift-blook-card .item-body{padding:4px 2px 0}
+.gift-blook-card .item-body strong{font-size:12px}
+.inline-qty{display:flex;align-items:center;gap:4px;font-size:11px;color:#cdb59a}
+.inline-qty input{width:56px;padding:3px 5px;border:1px solid #6a4c31;background:#261a12;border-radius:5px;color:#f3e0c0;font-size:12px}

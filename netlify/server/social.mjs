@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, inArray, ne, notInArray, or } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
-import { messages, players, records } from '../../db/schema.ts';
+import { accounts, messages, players, records } from '../../db/schema.ts';
 import { channels } from '../../src/rules.js';
 import { assert, award, byId, changeStock, first, getBlook, getPlayer, idOf, involved, list, mine, needsOwner, notify, num, oneOf, owned, profiles, progress, put, related, str, update } from './core.mjs';
 import { discover } from './packs.mjs';
@@ -22,7 +22,8 @@ export const roomAccess = async (db, user, room) => {
 
 export async function findPlayers(db, user, query) {
   if (!query.trim()) return [];
-  const rows = await db.select({ id: players.id, name: players.name, xp: players.xp }).from(players).where(and(ne(players.id, user.id), eq(players.suspended, false), ilike(players.name, `%${query.replace(/[\\%_]/g, '\\$&')}%`))).limit(20);
+  const safe = query.replace(/[\\%_]/g, '\\$&');
+  const rows = await db.select({ id: players.id, name: players.name, xp: players.xp }).from(players).leftJoin(accounts, eq(accounts.playerId, players.id)).where(and(ne(players.id, user.id), eq(players.suspended, false), or(ilike(players.name, `%${safe}%`), ilike(accounts.email, `%${safe}%`)))).limit(20);
   return rows;
 }
 export async function chatView(db, user, room) {
